@@ -9,13 +9,13 @@ import { openAICompatibleProfile, openAIStandardProfile } from './openai';
 import { ppioProfile } from './ppio';
 import {
   bytePlusSeedanceProfile, miniMaxChinaVideoProfile, miniMaxVideoProfile, officialVideoPresets,
-  viduVideoProfile, volcengineSeedanceProfile, wanVideoProfile,
+  vgenvProfile, viduVideoProfile, volcengineSeedanceProfile, wanVideoProfile,
 } from './videoModels';
 
 export { anthropicProfile, falProfile, geminiNativeProfile, genericAsyncProfile, grsaiProfile,
   openAICompatibleProfile, openAIStandardProfile, ppioProfile,
   bytePlusSeedanceProfile, miniMaxChinaVideoProfile, miniMaxVideoProfile, officialVideoPresets,
-  viduVideoProfile, volcengineSeedanceProfile, wanVideoProfile };
+  vgenvProfile, viduVideoProfile, volcengineSeedanceProfile, wanVideoProfile };
 
 /** KIE stays on its Rust provider: reference upload is a prerequisite HTTP workflow, not a template. */
 export const builtInPresets: ChannelProfileV2[] = [
@@ -29,4 +29,5 @@ export const builtInPresets: ChannelProfileV2[] = [
   grsaiProfile,
   falProfile,
   ...officialVideoPresets,
+  vgenvProfile,
 ];

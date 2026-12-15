@@ -112,6 +112,7 @@ npm run tauri dev
 
 ## Notes & Known Limitations
 
+- **vgenv video preset**: Base 768p supports text or a single HTTPS first frame. The independent service bills by tier and output duration. Check remote job status before retrying a timeout.
 - **Verification Scope**: As of `2026-11-09`, frontend automated checks pass across 350 files / 3,208 tests alongside Rust contract tests and controlled agent/task-health regressions. Controlled tests do not guarantee every third-party relay or upstream provider works identically. Large-canvas zoom has been measured on native macOS (initial low-zoom long frames still occur in 1,000-node scenes; constant 60 fps is not guaranteed); Windows native interaction still requires broader real-device verification.
 - **Experimental Features**: Built-in Agents and the Stage Agent remain under active iteration. The 3D stage currently uses a single V1 spatial track per object and primitive/imported asset composition rather than full mesh modeling.
 - **macOS Code Signing**: Releases `v0.2.0`–`v0.2.2` use ad-hoc signing, so macOS Keychain may prompt again per credential after upgrading (see [docs/release/macos-signing.md](docs/release/macos-signing.md)).

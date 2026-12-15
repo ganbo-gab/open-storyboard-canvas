@@ -350,3 +350,31 @@ export const viduVideoProfile: ChannelProfileV2 = {
 export const officialVideoPresets: ChannelProfileV2[] = [
   volcengineSeedanceProfile, bytePlusSeedanceProfile, miniMaxVideoProfile, miniMaxChinaVideoProfile, wanVideoProfile, viduVideoProfile,
 ];
+
+const vgenvGenerate = {
+  method: 'POST', path: '/v3/videos', body: 'json', imageEncoding: 'url',
+  template: { model: '{{model}}', prompt: '{{prompt}}', tier: '{{param.tier}}',
+    resolution: '768p', aspect_ratio: '{{param.ratio}}', duration: '{{param.duration}}' },
+  response: { mode: 'async', taskIdPath: 'id', poll: {
+    method: 'GET', path: '/v3/videos/{{taskId}}', intervalSec: 10, timeoutMin: 30,
+    statusPath: 'status', success: ['succeeded'], failure: ['failed', 'cancelled'],
+    outputs: [{ path: 'output.url', as: 'url', kind: 'video' }],
+  } }, errorPath: 'message',
+} satisfies OperationSpec;
+
+export const vgenvProfile: ChannelProfileV2 = {
+  version: 2, id: 'vgenv-video', name: 'vgenv · MiniMax H3', baseUrl: 'https://api.vgenv.com',
+  auth: { type: 'bearer' }, docsUrl: 'https://vgenv.com/en/minimax-h3-api',
+  notes: ['独立付费 API，提示词发送到 vgenv。超时请先核对任务，避免重复付费。'],
+  operations: { 'video.generate': vgenvGenerate },
+  models: [{ id: 'base', label: 'Base · 768p', operations: ['video.generate'], mention: 'natural',
+    params: [
+      choice('tier', '档位', ['swift', 'fast', 'standard', 'enhanced', 'quality'], 'swift', '按档位及输出时长收费。'),
+      choice('duration', '时长（秒）', seconds(2, 15), 5, '2–15 秒。'),
+      choice('ratio', '画面比例', ratios, '16:9', '输出比例。'),
+    ],
+    modes: [{ id: 'text-to-video', label: '文生视频', operation: 'video.generate', slots: [], endpoint: vgenvGenerate },
+      { id: 'first-frame', label: '首帧生视频', operation: 'video.generate', slots: [frameSlots[0]],
+        endpoint: { ...vgenvGenerate, template: { ...vgenvGenerate.template, image_url: '{{slotFirst.first_frame}}' } } }],
+  }],
+};
