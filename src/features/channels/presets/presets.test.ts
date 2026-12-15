@@ -203,7 +203,7 @@ describe('built-in channel profiles', () => {
     expect(builtInPresets.map((profile) => profile.id)).toEqual([
       'openai-standard', 'openai-compatible', 'gemini-native', 'anthropic-messages',
       'generic-async', 'generic-audio-json', 'ppio', 'grsai', 'fal',
-      'volcengine-seedance', 'byteplus-seedance', 'minimax-video', 'minimax-china-video', 'alibaba-wan-video', 'vidu-video',
+      'volcengine-seedance', 'byteplus-seedance', 'minimax-video', 'minimax-china-video', 'alibaba-wan-video', 'vidu-video', 'vgenv-video',
     ]);
   });
 
@@ -454,4 +454,11 @@ describe('official video presets (offline contracts)', () => {
       'doubao-seedance-2-5-260628', 'video.generate', { seed: 42, camera_fixed: true, frames: 100 }), modeId: 'text-to-video' });
     expect(JSON.stringify(seedance.body)).not.toMatch(/\"seed\"|camera_fixed|\"frames\"/);
   });
+});
+
+it('renders vgenv V3 with numeric duration and selected tier', async () => {
+  const profile = builtInPresets.find((entry) => entry.id === 'vgenv-video')!;
+  const input = job(profile, 'base', 'video.generate', { tier: 'quality', duration: 10, ratio: '16:9' });
+  const request = await renderRequest(profile, input, 'key', async () => '');
+  expect(request.request.body).toEqual({ mode: 'json', json: { model: 'base', prompt, tier: 'quality', duration: 10, resolution: '768p', aspect_ratio: '16:9' } });
 });
