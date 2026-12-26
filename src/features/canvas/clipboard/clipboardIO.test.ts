@@ -2,11 +2,26 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readClipboardContent, writeTextToClipboard } from './clipboardIO';
 import { readSystemClipboard, writeSystemClipboardText } from '@/commands/image';
+import { canvasClipboardHtml } from './canvasClipboardHtml';
 vi.mock('@/commands/image', () => ({ readSystemClipboard: vi.fn(), writeSystemClipboardText: vi.fn() }));
 let browserRead = vi.fn();
 beforeEach(() => { vi.resetAllMocks(); browserRead = vi.fn(); Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { read: browserRead, writeText: vi.fn(), readText: vi.fn() } }); });
 afterEach(() => vi.restoreAllMocks());
 describe('authoritative system clipboard', () => {
+  it('reads private node metadata with its image, without exposing node JSON as ordinary text', async () => {
+    const snapshot = 'Open Storyboard Canvas clipboard v1\n{"name":"镜头"}';
+    vi.mocked(readSystemClipboard).mockResolvedValueOnce({ canvasSnapshot: snapshot, text: null, image: { bytes: [1, 2], mimeType: 'image/png', fileName: 'frame.png' } });
+    const native = await readClipboardContent();
+    expect(native.canvasSnapshot).toBe(snapshot);
+    expect(native.text).toBe('');
+    expect(native.imageFile?.type).toBe('image/png');
+    vi.mocked(readSystemClipboard).mockResolvedValue(null);
+    browserRead.mockResolvedValue([{ types: ['text/html', 'image/png'], getType: async (type: string) => type === 'text/html' ? { text: async () => canvasClipboardHtml(snapshot) } : new Blob(['png'], { type }) }]);
+    const browser = await readClipboardContent();
+    expect(browser.canvasSnapshot).toBe(snapshot);
+    expect(browser.text).toBe('');
+    expect(browser.imageFile?.type).toBe('image/png');
+  });
   it('does not revive a different browser representation when native clipboard is empty or fails', async () => {
     vi.mocked(readSystemClipboard).mockResolvedValue({ text: null, image: null, filePaths: [] });
     expect((await readClipboardContent()).text).toBe(''); expect(browserRead).not.toHaveBeenCalled();

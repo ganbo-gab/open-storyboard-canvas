@@ -3,6 +3,8 @@ import { ChevronDown, SlidersHorizontal } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { PopoverSurface, anchorAbove, type MenuAnchor } from '@/components/ui';
+import { UiInput } from '@/components/ui/primitives';
+import { resolveVideoDuration, validNumericDuration, videoDurationParameter } from '@/features/canvas/application/videoDuration';
 import type { DreaminaTransitionSegment } from '@/features/canvas/application/dreaminaCapabilities';
 import type { VideoInputSchema } from '@/features/canvas/application/videoInputSchema';
 import type { VideoCatalogEntry, VideoModelConfigValue } from '@/features/canvas/application/videoModelCatalog';
@@ -32,7 +34,7 @@ const CHIP_FIELD_KEYS = {
 } as const satisfies Record<string, readonly string[]>;
 type ChipField = keyof typeof CHIP_FIELD_KEYS;
 const CHIP_FIELDS = Object.keys(CHIP_FIELD_KEYS) as ChipField[];
-const CHIP_PARAM_KEYS = new Set<string>(CHIP_FIELDS.flatMap((field) => CHIP_FIELD_KEYS[field]));
+const CHIP_PARAM_KEYS: readonly string[] = CHIP_FIELDS.flatMap((field) => CHIP_FIELD_KEYS[field]);
 
 interface ChipChoices {
   /** Scalar wire values, as stored in the node config. */
@@ -63,6 +65,11 @@ function modeChipChoices(mode: ResolvedMode, field: ChipField): ChipChoices | nu
 function coerceToMode(value: VideoModelConfigValue, mode: ResolvedMode): Partial<VideoModelConfigValue> {
   const next: Partial<VideoModelConfigValue> = {};
   for (const field of CHIP_FIELDS) {
+    const param = mode.params.find(entry => (CHIP_FIELD_KEYS[field] as readonly string[]).includes(entry.key));
+    if (field === 'duration' && param?.type === 'number') {
+      if (!validNumericDuration(param, value.duration)) next.duration = String(param.default ?? param.min ?? '');
+      continue;
+    }
     const choices = modeChipChoices(mode, field);
     const current = value[field];
     if (choices?.fallback !== undefined && (current === undefined || !choices.options.includes(current))) next[field] = choices.fallback;
@@ -72,18 +79,16 @@ function coerceToMode(value: VideoModelConfigValue, mode: ResolvedMode): Partial
 
 export const DREAMINA_MULTIFRAME_ENTRY_ID = 'dreamina:multi-frame-video';
 
-function defaultDuration(entry: VideoCatalogEntry): string {
-  if (entry.providerId === 'agnes' && entry.supportedDurations.includes('5')) return '5';
-  return entry.supportedDurations[0] ?? '4';
-}
-
 /** Switching models keeps every setting the new model also supports (channel lists start with the declared default). */
 export function pickVideoModelConfig(entry: VideoCatalogEntry, current: VideoModelConfigValue | undefined): VideoModelConfigValue {
+  const durationParam = videoDurationParameter(entry);
+  const duration = durationParam?.type === 'number' && !validNumericDuration(durationParam, current?.duration)
+    ? undefined : current?.duration;
   const keep = (value: string | undefined, supported: string[], fallback: string) =>
     value && supported.includes(value) ? value : supported[0] ?? fallback;
   return {
     entryId: entry.id,
-    duration: current?.duration && entry.supportedDurations.includes(current.duration) ? current.duration : defaultDuration(entry),
+    duration: resolveVideoDuration(entry, duration),
     resolution: keep(current?.resolution, entry.supportedResolutions, '1280x720'),
     aspectRatio: keep(current?.aspectRatio, entry.supportedAspectRatios, '16:9'),
     extraParams: { ...(entry.defaultExtraParams ?? {}) },
@@ -96,12 +101,12 @@ function channelModes(entry: VideoCatalogEntry | undefined): readonly ResolvedMo
 }
 
 function activeChannelMode(entry: VideoCatalogEntry | undefined, modeId: string | undefined): ResolvedMode | null {
-  const modes = channelModes(entry);
+  const modes = entry?.channelModelRef ? entry.modes : undefined;
   return modes ? modes.find((mode) => mode.mode.id === modeId) ?? modes[0] : null;
 }
 
 function videoDurationLabel(choices: ChipChoices | null, duration: string, workflow: string): string {
-  return choices?.labels.get(duration) ?? (duration === 'workflow' ? workflow : `${duration}s`);
+  return choices?.labels.get(duration) ?? (duration === 'workflow' ? workflow : duration ? `${duration}s` : '—');
 }
 
 /** Node-header duration text: the declared option label (e.g. "智能选择") when the active mode names it. */
@@ -154,7 +159,8 @@ export function VideoModelControls({
   const multiframe = entry?.id === DREAMINA_MULTIFRAME_ENTRY_ID && imageCount >= 3;
   const modes = channelModes(entry);
   const activeMode = activeChannelMode(entry, channel?.modeId);
-  const declaredParams = activeMode?.params.filter((param) => !CHIP_PARAM_KEYS.has(param.key)) ?? [];
+  const declaredParams = activeMode?.params.filter((param) => !CHIP_PARAM_KEYS.includes(param.key)) ?? [];
+  const durationParam = videoDurationParameter(entry, channel?.modeId);
   // Mode channels: undefined → not a mode model (catalog lists), null → this mode does not declare the field.
   const chipChoices = (field: ChipField) => (activeMode ? modeChipChoices(activeMode, field) : undefined);
   const durationChoices = chipChoices('duration');
@@ -233,7 +239,18 @@ export function VideoModelControls({
           {!multiframe && durationChoices !== null ? (
             <section className="ui-popover__section">
               <div className="ui-popover__title">{t('node.aiVideo.duration')}</div>
-              {isAgnes ? (
+              {durationParam?.type === 'number' ? (
+                <UiInput
+                  aria-label={t('node.aiVideo.duration')}
+                  type="number"
+                  min={durationParam.min}
+                  max={durationParam.max}
+                  step={durationParam.step ?? 'any'}
+                  value={value.duration}
+                  onChange={(event) => patch({ duration: event.target.value })}
+                  className="h-8 w-full text-xs"
+                />
+              ) : isAgnes ? (
                 <>
                   <div className="flex items-center gap-2">
                     <input

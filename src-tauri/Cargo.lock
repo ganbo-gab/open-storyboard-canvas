@@ -695,9 +695,9 @@ dependencies = [
 
 [[package]]
 name = "clipboard-win"
-version = "5.4.1"
+version = "5.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bde03770d3df201d4fb868f2c9c59e66a3e4e2bd06692a0fe701e7103c7e84d4"
+checksum = "052af7878466feccda12ba7a6a67d019d712f296809559b47c12c8cc196d3a9a"
 dependencies = [
  "error-code",
 ]
@@ -3450,13 +3450,14 @@ dependencies = [
 
 [[package]]
 name = "open-storyboard-canvas"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "ab_glyph",
  "arboard",
  "async-trait",
  "automod",
  "base64 0.22.1",
+ "clipboard-win",
  "core-foundation 0.10.1",
  "directories",
  "fast_image_resize",

@@ -12,12 +12,12 @@ import { channelJobFromRequest, getChannelJobAsync, isChannelJobId, submitChanne
 import { channelRequestOptions } from '@/features/channels/runtime/requestReferences';
 
 export interface WorkbenchTransport {
-  submit(input: WorkbenchSubmitInput, history: WorkbenchMessage[]): Promise<{ jobId?: string; results?: WorkbenchResult[] }>;
+  submit(input: WorkbenchSubmitInput, history: WorkbenchMessage[], referenceUploadConfirmedCount?: number): Promise<{ jobId?: string; results?: WorkbenchResult[] }>;
   poll(task: WorkbenchTask): Promise<GenerationJobPollStatus>;
   recover(task: WorkbenchTask): Promise<void>;
 }
 export const workbenchTransport: WorkbenchTransport = {
-  async submit(input, history) {
+  async submit(input, history, referenceUploadConfirmedCount) {
     input = withWorkbenchChannelDefaults(input);
     const native = resolveNativeChannelModel(input.model);
     if (input.kind === 'audio' && !native) throw new Error(t('node.aiAudio.unavailableModel'));
@@ -45,7 +45,7 @@ export const workbenchTransport: WorkbenchTransport = {
     if (input.kind === 'audio') {
       if (native) {
         const request = { model: input.model, prompt, size: '', aspect_ratio: '', channel_mode_id: input.channelModeId,
-          reference_slots: referenceSlots, reference_images: refs.filter((ref) => ref.kind === 'image').map((ref) => ref.source),
+          reference_slots: referenceSlots, reference_upload_confirmed_count: referenceUploadConfirmedCount, reference_images: refs.filter((ref) => ref.kind === 'image').map((ref) => ref.source),
           reference_videos: refs.filter((ref) => ref.kind === 'video').map((ref) => ref.source),
           reference_audios: refs.filter((ref) => ref.kind === 'audio').map((ref) => ref.source), extra_params: config.extraParams };
         return { jobId: await submitChannelJob(native.profile, channelJobFromRequest(native.profile, native.model.id, request, 'audio',
@@ -62,13 +62,13 @@ export const workbenchTransport: WorkbenchTransport = {
       }
       const jobId = await tauriAiGateway.submitGenerateImageJob({ prompt, model: input.model,
         size: config.size ?? (native ? '' : '1K'), aspectRatio: config.aspectRatio ?? (native ? '' : 'auto'),
-        channelModeId: input.channelModeId, referenceSlots,
+        channelModeId: input.channelModeId, referenceSlots, ...(referenceUploadConfirmedCount !== undefined ? { referenceUploadConfirmedCount } : {}),
         referenceImages: refs.filter((ref) => ref.kind === 'image').map((ref) => ref.source), extraParams: config.extraParams });
       return { jobId };
     }
     const jobId = await tauriAiGateway.submitGenerateVideoJob({ prompt, model: input.model,
       size: config.size ?? (native ? '' : '720p'), aspectRatio: config.aspectRatio ?? (native ? '' : 'auto'), seconds: config.seconds,
-      channelModeId: input.channelModeId, referenceSlots,
+      channelModeId: input.channelModeId, referenceSlots, ...(referenceUploadConfirmedCount !== undefined ? { referenceUploadConfirmedCount } : {}),
       referenceImages: refs.filter((ref) => ref.kind === 'image').map((ref) => ref.source),
       referenceVideos: refs.filter((ref) => ref.kind === 'video').map((ref) => ref.source),
       referenceAudios: refs.filter((ref) => ref.kind === 'audio').map((ref) => ref.source), extraParams: config.extraParams });

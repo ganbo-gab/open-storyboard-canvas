@@ -9,7 +9,7 @@ import { retryGenerationWithHostedReference } from '../application/generation';
 export function GenerationReferenceRetry({ nodeId, failure }: { nodeId: string; failure: GenerationReferenceFailure }) {
   const slotSourceCount = useCanvasStore((state) => {
     const source = state.nodes.find((node) => node.id === failure.sourceNodeId);
-    return source ? normalizeChannelGenerationFields(source.data).referenceSlots?.[failure.slotKey]?.length ?? 0 : 0;
+    return source ? failure.referenceCount ?? normalizeChannelGenerationFields(source.data).referenceSlots?.[failure.slotKey]?.length ?? 0 : 0;
   });
   const retry = useCallback(async (confirmation: { confirmed: true }) => {
     const outcome = await retryGenerationWithHostedReference(nodeId, confirmation);

@@ -1,3 +1,4 @@
+import { isReferencePreparation } from '@/features/channels/domain/referenceUploadProgress';
 import { NodeMediaMetadata } from '../ui/NodeMediaMetadata';
 import { memo, useEffect } from 'react';
 import { useUpdateNodeInternals, type NodeProps } from '@xyflow/react';
@@ -40,6 +41,7 @@ import {
 import { formatGenerationElapsedMs } from '@/features/canvas/ui/generationElapsed';
 import { GenerationJobStatus } from '@/features/canvas/ui/GenerationJobStatus';
 import { GenerationReferenceRetry } from '@/features/canvas/ui/GenerationReferenceRetry';
+import { GenerationResultRecoveryAction } from '@/features/canvas/ui/GenerationResultRecoveryAction';
 import { useCanvasStore } from '@/stores/canvasStore';
 
 type ImageNodeProps = NodeProps & {
@@ -183,10 +185,10 @@ export const ImageNode = memo(({ id, data, selected = false, type, width, height
         <ResultProblemFace
           face={face}
           failedTitle={t('node.imageNode.generationFailed')}
-          action={referenceFailure ? <GenerationReferenceRetry nodeId={id} failure={referenceFailure} /> : null}
+          action={referenceFailure ? <GenerationReferenceRetry nodeId={id} failure={referenceFailure} /> : <GenerationResultRecoveryAction nodeId={id} />}
         />
       )}
-      {isGenerating ? <GenerationProgress startedAt={startedAt} expectedDurationMs={expectedDurationMs} /> : null}
+      {isGenerating && !isReferencePreparation(jobPhase) ? <GenerationProgress startedAt={startedAt} expectedDurationMs={expectedDurationMs} /> : null}
       <GenerationJobStatus state={isGenerating ? jobState : null} phase={jobPhase} networkRoute={networkRoute} />
       {generationWarning && data.imageUrl ? (
         <div className="node-warning" role="status" title={t('node.imageNode.providerWarning')}>

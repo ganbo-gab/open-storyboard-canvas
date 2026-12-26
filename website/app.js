@@ -12,11 +12,11 @@
   const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   /* ------------------------------------------------------------------------
-     1. Bilingual Copy Dictionary (100% factual, v0.2.2)
+     1. Bilingual Copy Dictionary (100% factual, v0.2.3)
   ------------------------------------------------------------------------ */
   const I18N = {
     zh: {
-      brandSub: '开源画布 · v0.2.2',
+      brandSub: '开源画布 · v0.2.3',
       navWorkflow: '创作链路',
       navPlayground: '3D 运镜试玩',
       navFeatures: '核心能力',
@@ -27,7 +27,7 @@
       heroTitle2: '装进同一个本地桌面',
       heroDesc:
         '在工作台试完模型，直接拉进节点画布组合迭代；需要定构图和人物走位，切进三维预演台拍四视图送回画布。项目、历史与素材默认存在你自己的硬盘里。',
-      heroCtaDownload: '下载 v0.2.2',
+      heroCtaDownload: '下载 v0.2.3',
       heroCtaDownloadMac: '下载 macOS 版',
       heroCtaDownloadWin: '下载 Windows 版',
       heroCtaTry: '试玩 3D 运镜',
@@ -84,7 +84,7 @@
       mExportVal:
         '真实桌面版基于 Three.js，支持 GLB 导入、全景背景、关键帧录制，并直接把四视图送回节点画布。',
       featTitle: '五大模块，全部按真实桌面源码整理',
-      featSub: '不夸大、不画饼，以下每一项能力都对应当前 v0.2.2 仓库里的实际功能。',
+      featSub: '不夸大、不画饼，以下每一项能力都对应当前 v0.2.3 仓库里的实际功能。',
       f1Title: '生成工作台与历史追溯',
       f1Desc:
         '图像、视频、音频和文本对话集中在同一工作台。按创作会话归档，支持 <code>@</code> 引用素材与 <code>/</code> 预设；任务中心分开展示进行中与异常暂停项，查询原任务与再次生成严格隔离。',
@@ -140,7 +140,7 @@
         '基于 <a href="https://github.com/henjicc/Storyboard-Copilot" target="_blank" rel="noopener noreferrer">henjicc / 痕继痕迹 — Storyboard-Copilot</a> 获书面授权二次开发 · 新增代码按 MIT License 开源。',
     },
     en: {
-      brandSub: 'Local Desktop · v0.2.2',
+      brandSub: 'Local Desktop · v0.2.3',
       navWorkflow: 'Workflow',
       navPlayground: '3D Camera Lab',
       navFeatures: 'Features',
@@ -151,9 +151,9 @@
       heroTitle2: '3D Director Studio on Desktop',
       heroDesc:
         'Test multi-provider AI models in the workbench, compose reusable node workflows on an infinite canvas, and block 3D cameras & trajectories to capture 4-view shots back into your graph—all stored locally.',
-      heroCtaDownload: 'Download v0.2.2',
-      heroCtaDownloadMac: 'Download for macOS (v0.2.2)',
-      heroCtaDownloadWin: 'Download for Windows (v0.2.2)',
+      heroCtaDownload: 'Download v0.2.3',
+      heroCtaDownloadMac: 'Download for macOS (v0.2.3)',
+      heroCtaDownloadWin: 'Download for Windows (v0.2.3)',
       heroCtaTry: 'Try 3D Camera Rig',
       heroCtaStar: 'Source Code',
       heroFootNote:
@@ -207,7 +207,7 @@
       mExport: 'In the desktop app',
       mExportVal:
         'Powered by Three.js with GLB/glTF import, panorama backdrops, keyframe recording, and one-click 4-view return to the node canvas.',
-      featTitle: 'Five core modules grounded in v0.2.2 source',
+      featTitle: 'Five core modules grounded in v0.2.3 source',
       featSub: 'No inflated claims—every capability below maps directly to the current open-source codebase.',
       f1Title: 'Generation Workbench & Traceability',
       f1Desc:

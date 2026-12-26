@@ -130,7 +130,7 @@ export async function submitNodeGeneration(nodeId: string, options: GenerationRe
         extraParams: { duration: config.duration, resolution: config.resolution, aspectRatio: config.aspectRatio, referenceVideoCount: assembled.latestIncomingVideos.length, referenceAudioCount: assembled.latestIncomingAudios.length, ...config.extraParams },
         referenceImageCount: assembled.latestIncomingImages.length, referenceImagePlaceholders: createReferenceImagePlaceholders(assembled.latestIncomingImages.length), ...await getRuntimeDiagnostics(),
       };
-      const jobId = await canvasVideoGateway.submitGenerateVideoJob(payload);
+      const jobId = await canvasVideoGateway.submitGenerateVideoJob({ ...payload, ...(options.referenceUploadConfirmedCount !== undefined ? { referenceUploadConfirmedCount: options.referenceUploadConfirmedCount } : {}) });
       jobIds.push(jobId);
       mutations.updateNodeData(resultId, { generationJobId: jobId, generationProviderId: entry.providerId, generationClientSessionId: CURRENT_RUNTIME_SESSION_ID, generationDebugContext: context });
     } else {
@@ -188,6 +188,7 @@ export async function submitNodeGeneration(nodeId: string, options: GenerationRe
           if (plan.gridPreview) return;
           try {
             const jobId = await canvasAiGateway.submitGenerateImageJob({ ...payload,
+              ...(options.referenceUploadConfirmedCount !== undefined ? { referenceUploadConfirmedCount: options.referenceUploadConfirmedCount } : {}),
               referenceImages: payload.referenceImages ? [...payload.referenceImages] : undefined,
               extraParams: { ...payload.extraParams } });
             jobIds.push(jobId);
@@ -243,6 +244,13 @@ export async function retryGenerationWithHostedReference(resultNodeId: string, c
   const found = readGenerationReferenceFailure(state.nodes.find(node => node.id === resultNodeId)?.data);
   const source = found ? state.nodes.find(node => node.id === found.sourceNodeId) : undefined;
   const slots = source ? normalizeChannelGenerationFields(source.data).referenceSlots : undefined;
+  if (found?.slotKind === 'image' && found.referenceCount && source) {
+    if (confirmation?.confirmed !== true) return failure(resultNodeId, 'invalid-input', 'reference.uploadNotConfirmed');
+    const oldFailures = state.nodes.filter(node => node.id !== source.id && readGenerationReferenceFailure(node.data)?.sourceNodeId === source.id).map(node => node.id);
+    const outcome = await submitNodeGeneration(source.id, { referenceUploadConfirmedCount: found.referenceCount });
+    if (outcome.ok && oldFailures.length) useCanvasStore.getState().deleteNodes(oldFailures);
+    return outcome;
+  }
   if (!found?.slotKind || !source || !slots?.[found.slotKey]?.length) return failure(resultNodeId, 'invalid-input', 'reference.retryUnavailable');
   const referenceSlots = await hostChannelReferenceSlot(slots, found.slotKey, found.slotKind, confirmation);
   const current = useCanvasStore.getState();

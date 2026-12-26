@@ -51,6 +51,7 @@ export interface WorkbenchFailure {
   code?: 'reference.needsPublicUrl' | 'task.stalled';
   slotKey?: string;
   slotKind?: 'image' | 'video' | 'audio';
+  referenceCount?: number;
 }
 export interface WorkbenchResult { kind: 'image' | 'video' | 'audio' | 'model' | 'text'; source: string; assetId?: string; importedModelId?: string }
 export interface WorkbenchTask {

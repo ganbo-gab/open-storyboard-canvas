@@ -25,6 +25,7 @@ export type GenerationKind = 'image' | 'video' | 'text' | 'audio';
 
 export interface GenerationRequestOptions {
   count?: number;
+  referenceUploadConfirmedCount?: number;
   historySurface?: 'canvas' | 'agent';
   /** Captured Agent provenance; never changes ordinary undo-group boundaries. */
   agentTurnId?: string;

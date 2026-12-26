@@ -1,4 +1,5 @@
 pub mod ai;
+mod canvas_clipboard;
 pub mod diagnostic_log;
 pub mod dreamina;
 mod dreamina_cli;

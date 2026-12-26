@@ -114,6 +114,7 @@ export function useImageViewerTransform(isOpen: boolean): ImageViewerTransformHa
     const handleWheel = (e: WheelEvent) => {
       if (!isPointOnImageContent(e.clientX, e.clientY)) return;
       e.preventDefault();
+      e.stopPropagation();
 
       if (!animationFrameRef.current) {
         targetScaleRef.current = imageScaleRef.current;

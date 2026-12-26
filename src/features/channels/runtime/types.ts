@@ -43,6 +43,8 @@ export interface JobInput {
   chatPayload?: JsonValue;
   params: Record<string, JsonValue>;
   refs: JobRef[];
+  /** One-shot disclosure confirmation; never stored in recovery snapshots. */
+  referenceUploadConfirmedCount?: number;
   count: number;
 }
 

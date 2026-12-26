@@ -6,16 +6,17 @@ import { useCanvasStore } from '@/stores/canvasStore';
 import { CANVAS_NODE_TYPES, type CanvasEdge, type CanvasNode } from '../domain/canvasNodes';
 import { useCanvasClipboard, type DuplicateResult } from './useCanvasClipboard';
 import type * as ClipboardIO from './clipboardIO';
-import { readClipboardContent, writeTextToClipboard } from './clipboardIO';
+import { readClipboardContent, writeTextToClipboard, writeCanvasImageToClipboard } from './clipboardIO';
 import { decodeCanvasClipboard } from './canvasClipboardFormat';
 import { useProjectStore } from '@/stores/projectStore';
 import { getNodeDefinition } from '../domain/nodeRegistry';
 
-const system = vi.hoisted(() => ({ text: '', files: [] as File[] }));
+const system = vi.hoisted(() => ({ text: '', files: [] as File[], canvasSnapshot: undefined as string | undefined }));
 vi.mock('./clipboardIO', async (importOriginal) => ({
   ...await importOriginal<typeof ClipboardIO>(),
-  writeTextToClipboard: vi.fn(async (text: string) => { system.text = text; system.files = []; }),
-  readClipboardContent: vi.fn(async () => ({ mediaFiles: system.files, mediaFile: system.files[0] ?? null, imageFile: null, text: system.text })),
+  writeTextToClipboard: vi.fn(async (text: string) => { system.text = text; system.files = []; system.canvasSnapshot = undefined; }),
+  writeCanvasImageToClipboard: vi.fn(async (_source: string, snapshot: string) => { system.text = ''; system.files = [new File(['png'], 'copied.png', { type: 'image/png' })]; system.canvasSnapshot = snapshot; }),
+  readClipboardContent: vi.fn(async () => ({ mediaFiles: system.files, mediaFile: system.files[0] ?? null, imageFile: null, text: system.text, canvasSnapshot: system.canvasSnapshot })),
 }));
 
 function node(id: string, name: string, type = CANVAS_NODE_TYPES.imageEdit as CanvasNode['type']): CanvasNode {
@@ -41,11 +42,23 @@ function renderClipboard() {
 
 afterEach(cleanup);
 beforeEach(() => {
-  system.text = ''; system.files = []; vi.clearAllMocks();
+  system.text = ''; system.files = []; system.canvasSnapshot = undefined; vi.clearAllMocks();
   useCanvasStore.setState({ nodes: [], edges: [], revision: 0, selectedNodeId: null, history: { past: [], future: [] }, dragHistorySnapshot: null });
 });
 
 describe('canvas duplicate and paste', () => {
+  it('copies a single result as an external image while preserving node settings for canvas paste', async () => {
+    const image = { ...node('image', 'Result'), data: { ...getNodeDefinition(CANVAS_NODE_TYPES.imageEdit).createDefaultData(), imageUrl: '/result.png', prompt: 'A tree', displayName: 'Result' } };
+    useCanvasStore.setState({ nodes: [image], edges: [] });
+    const { result } = renderClipboard();
+    act(() => result.current.copyNodes(['image']));
+    await waitFor(() => expect(writeCanvasImageToClipboard).toHaveBeenCalledOnce());
+    expect(system.files[0].type).toBe('image/png');
+    expect(system.text).toBe('');
+    await act(async () => result.current.pasteAt({ nodeId: null, flowPosition: { x: 600, y: 400 } }));
+    expect(useCanvasStore.getState().nodes[1].data).toMatchObject({ imageUrl: '/result.png', prompt: 'A tree', displayName: 'Result-副本' });
+    expect(useCanvasStore.getState().history.past).toHaveLength(1);
+  });
   it('duplicates every incoming and outgoing connection while repointing internal edges once', () => {
     const nodes = [node('upstream', 'Reference', CANVAS_NODE_TYPES.upload), node('a', 'Shot A'), node('b', 'Shot B'), node('downstream', 'Final')];
     const edges = [edge('incoming', 'upstream', 'a'), edge('internal', 'a', 'b'), edge('outgoing', 'b', 'downstream')];

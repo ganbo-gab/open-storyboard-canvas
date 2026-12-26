@@ -666,65 +666,80 @@ fn dto_from_record(record: &GenerationJobRecord) -> GenerationJobStatusDto {
 
 /// Only inspect durable media paths from the accepted v2 snapshot. Text/model
 /// identifiers and inaccessible volumes are not evidence of missing bytes.
-fn missing_v2_result_bytes(record: &GenerationJobRecord) -> bool {
-    if record.status != "succeeded" {
-        return false;
+fn missing_v2_result_indexes(record: &GenerationJobRecord) -> Vec<usize> {
+    if !matches!(
+        record.status.as_str(),
+        "succeeded" | "recoverable_wait" | "materializing"
+    ) {
+        return Vec::new();
     }
     let Some(snapshot) = record
         .poll_descriptor_json
         .as_deref()
         .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
     else {
-        return false;
+        return Vec::new();
     };
-    if snapshot.get("version").and_then(Value::as_u64) != Some(2) {
-        return false;
+    if snapshot.get("version").and_then(Value::as_u64) != Some(2)
+        || (record.status != "succeeded" && snapshot.get("outputIndexes").is_none())
+    {
+        return Vec::new();
     }
     let Some(assets) = snapshot.get("assets").and_then(Value::as_array) else {
-        return false;
+        return Vec::new();
     };
-    assets.iter().enumerate().any(|(index, value)| {
-        let kind = snapshot
-            .get("assetKinds")
-            .and_then(Value::as_array)
-            .and_then(|kinds| kinds.get(index))
-            .and_then(Value::as_str)
-            .or_else(|| {
-                snapshot
-                    .get("outputs")
-                    .and_then(Value::as_array)
-                    .and_then(|outputs| outputs.get(index))
-                    .and_then(|output| output.get("kind"))
-                    .and_then(Value::as_str)
-            })
-            .unwrap_or(
-                if snapshot.pointer("/input/operation").and_then(Value::as_str) == Some("chat") {
-                    "text"
-                } else {
-                    &record.media_type
-                },
-            );
-        if !matches!(kind, "image" | "video" | "audio") {
-            return false;
-        }
-        let Some(source) = value.as_str() else {
-            return false;
-        };
-        let path = if source.starts_with("file:") {
-            let Ok(url) = reqwest::Url::parse(source) else {
-                return false;
+    assets
+        .iter()
+        .enumerate()
+        .filter_map(|(index, value)| {
+            let kind = snapshot
+                .get("assetKinds")
+                .and_then(Value::as_array)
+                .and_then(|kinds| kinds.get(index))
+                .and_then(Value::as_str)
+                .or_else(|| {
+                    snapshot
+                        .get("outputs")
+                        .and_then(Value::as_array)
+                        .and_then(|outputs| outputs.get(index))
+                        .and_then(|output| output.get("kind"))
+                        .and_then(Value::as_str)
+                })
+                .unwrap_or(
+                    if snapshot.pointer("/input/operation").and_then(Value::as_str) == Some("chat")
+                    {
+                        "text"
+                    } else {
+                        &record.media_type
+                    },
+                );
+            if !matches!(kind, "image" | "video" | "audio") {
+                return None;
+            }
+            let Some(source) = value.as_str() else {
+                return None;
             };
-            let Ok(path) = url.to_file_path() else {
-                return false;
+            let path = if source.starts_with("file:") {
+                let Ok(url) = reqwest::Url::parse(source) else {
+                    return None;
+                };
+                let Ok(path) = url.to_file_path() else {
+                    return None;
+                };
+                path
+            } else {
+                std::path::PathBuf::from(source)
             };
-            path
-        } else {
-            std::path::PathBuf::from(source)
-        };
-        path.is_absolute()
-            && std::fs::metadata(path)
-                .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
-    })
+            (path.is_absolute()
+                && std::fs::metadata(path)
+                    .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound))
+            .then_some(index)
+        })
+        .collect()
+}
+
+fn missing_v2_result_bytes(record: &GenerationJobRecord) -> bool {
+    record.status == "succeeded" && !missing_v2_result_indexes(record).is_empty()
 }
 
 fn permits_missing_result_recovery(
@@ -1975,6 +1990,7 @@ fn sanitize_poll_descriptor(value: Option<Value>) -> Result<Option<String>, Stri
                 "assets",
                 "assetKinds",
                 "outputs",
+                "outputIndexes",
                 "failure",
             ],
             "comfyui" => &[
@@ -2080,6 +2096,31 @@ fn sanitize_poll_descriptor(value: Option<Value>) -> Result<Option<String>, Stri
         }
         if let Some(outputs) = root.get("outputs") {
             validate_snapshot_saved_outputs(outputs)?;
+        }
+        if let Some(indexes) = root.get("outputIndexes") {
+            let indexes = snapshot_array(Some(indexes), "snapshot.outputIndexes")?;
+            let kinds = snapshot_array(root.get("assetKinds"), "snapshot.assetKinds")?;
+            let assets = snapshot_array(root.get("assets"), "snapshot.assets")?;
+            let outputs = snapshot_array(root.get("outputs"), "snapshot.outputs")?;
+            if assets.len() != kinds.len() || outputs.len() != indexes.len() {
+                return Err(
+                    "snapshot result indexes do not match declared assets and outputs".to_string(),
+                );
+            }
+            let mut last = None;
+            for (offset, index) in indexes.iter().enumerate() {
+                let index = index
+                    .as_u64()
+                    .and_then(|value| usize::try_from(value).ok())
+                    .ok_or("snapshot output index must be a nonnegative integer")?;
+                if index >= kinds.len()
+                    || last.is_some_and(|previous| previous >= index)
+                    || outputs[offset].get("kind") != kinds.get(index)
+                {
+                    return Err("snapshot output indexes do not match result positions".to_string());
+                }
+                last = Some(index);
+            }
         }
         if let Some(failure) = root.get("failure") {
             let failure = failure
@@ -2199,6 +2240,7 @@ fn sanitize_poll_descriptor(value: Option<Value>) -> Result<Option<String>, Stri
             depth: usize,
             auth_locations: &[Option<&Value>],
             is_failure: bool,
+            path: &str,
         ) -> Result<(), String> {
             if depth > 32 {
                 return Err("v2 snapshot is too deeply nested".to_string());
@@ -2213,12 +2255,17 @@ fn sanitize_poll_descriptor(value: Option<Value>) -> Result<Option<String>, Stri
                     } else {
                         super::secrets::contains_plaintext_credential_assignment(text)
                     };
-                    if text.len() > 65_536
-                        || contains_data_url(&lower)
-                        || lower.starts_with("blob:")
-                        || contains_credential
-                    {
-                        return Err("v2 snapshot contains credentials, media payload or an oversized string".to_string());
+                    let invalid_reason = if text.len() > 65_536 {
+                        Some("内容超过 64KB，请缩短该配置项")
+                    } else if contains_data_url(&lower) || lower.starts_with("blob:") {
+                        Some("含有图片数据或临时素材地址，请将素材放入参考素材槽位")
+                    } else if contains_credential {
+                        Some("含有明文凭据，请使用独立的 API Key 设置")
+                    } else {
+                        None
+                    };
+                    if let Some(reason) = invalid_reason {
+                        return Err(format!("无法保存任务恢复配置：{path} {reason}。"));
                     }
                     if let Ok(url) = reqwest::Url::parse(text) {
                         if !url.username().is_empty() || url.password().is_some() {
@@ -2230,8 +2277,14 @@ fn sanitize_poll_descriptor(value: Option<Value>) -> Result<Option<String>, Stri
                     if items.len() > 4096 {
                         return Err("v2 snapshot array exceeds limit".to_string());
                     }
-                    for item in items {
-                        validate_snapshot(item, depth + 1, auth_locations, is_failure)?;
+                    for (index, item) in items.iter().enumerate() {
+                        validate_snapshot(
+                            item,
+                            depth + 1,
+                            auth_locations,
+                            is_failure,
+                            &format!("{path}[{index}]"),
+                        )?;
                     }
                 }
                 Value::Object(map) => {
@@ -2285,6 +2338,18 @@ fn sanitize_poll_descriptor(value: Option<Value>) -> Result<Option<String>, Stri
                             depth + 1,
                             auth_locations,
                             is_failure || (depth == 0 && key == "failure"),
+                            &format!(
+                                "{path}.{}",
+                                if key.len() <= 64
+                                    && key
+                                        .bytes()
+                                        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+                                {
+                                    key.as_str()
+                                } else {
+                                    "[field]"
+                                }
+                            ),
                         )?;
                     }
                 }
@@ -2301,7 +2366,7 @@ fn sanitize_poll_descriptor(value: Option<Value>) -> Result<Option<String>, Stri
                 value.pointer("/recoveryRoute/auth"),
             ]
         };
-        validate_snapshot(&value, 0, &auth_locations, false)?;
+        validate_snapshot(&value, 0, &auth_locations, false, "config")?;
         let serialized = serde_json::to_string(&value)
             .map_err(|e| format!("failed to serialize v2 snapshot: {e}"))?;
         if serialized.len() > 1_048_576 {
@@ -2603,7 +2668,19 @@ pub fn get_generation_job_record(
             let mut dto = dto_from_record(&record);
             // A specific result read may verify bytes; listing hundreds of jobs
             // must remain a metadata-only operation.
-            dto.local_result_missing = missing_v2_result_bytes(&record).then_some(true);
+            let missing = missing_v2_result_indexes(&record);
+            dto.local_result_missing = (!missing.is_empty()).then_some(true);
+            if let Some(snapshot) = dto.poll_descriptor.as_mut() {
+                if snapshot.get("outputIndexes").is_some() {
+                    if let Some(assets) = snapshot.get_mut("assets").and_then(Value::as_array_mut) {
+                        for index in missing {
+                            if let Some(asset) = assets.get_mut(index) {
+                                *asset = Value::String(String::new());
+                            }
+                        }
+                    }
+                }
+            }
             dto
         })
         .ok_or_else(|| "job not found".to_string())
@@ -3022,6 +3099,17 @@ mod tests {
         assert!(!permits_missing_result_recovery(&record, "running", None));
         std::fs::remove_file(&path).unwrap();
         assert!(missing_v2_result_bytes(&record));
+        let succeeded = record.status.clone();
+        record.status = "recoverable_wait".to_string();
+        assert!(missing_v2_result_indexes(&record).is_empty());
+        let mut indexed = snapshot.clone();
+        indexed["outputIndexes"] = serde_json::json!([]);
+        indexed["outputs"] = serde_json::json!([]);
+        record.poll_descriptor_json = Some(indexed.to_string());
+        assert_eq!(missing_v2_result_indexes(&record), vec![0]);
+        assert!(!missing_v2_result_bytes(&record));
+        record.status = succeeded;
+        record.poll_descriptor_json = Some(snapshot.to_string());
         assert!(permits_missing_result_recovery(
             &record,
             "running",
@@ -3436,6 +3524,18 @@ mod tests {
                 "{media_type}"
             );
         }
+    }
+
+    #[test]
+    fn typed_v2_snapshots_preserve_indexed_partial_output_positions() {
+        let mut snapshot = template_snapshot();
+        snapshot["outputs"] = serde_json::json!([{"kind":"image","url":"https://relay.example/second.png","auth":false}]);
+        snapshot["assetKinds"] = serde_json::json!(["image", "image", "image"]);
+        snapshot["assets"] = serde_json::json!(["/local/first.png", "", "/local/third.png"]);
+        snapshot["outputIndexes"] = serde_json::json!([1]);
+        assert!(sanitize_poll_descriptor(Some(snapshot.clone())).is_ok());
+        snapshot["outputIndexes"] = serde_json::json!([3]);
+        assert!(sanitize_poll_descriptor(Some(snapshot)).is_err());
     }
 
     #[test]
@@ -4126,6 +4226,18 @@ mod tests {
             serde_json::json!({"taskId":"legacy-task","pollEndpointPath":"/tasks/{taskId}"})
         ))
         .is_ok());
+    }
+
+    #[test]
+    fn snapshot_rejection_identifies_the_field_without_echoing_its_payload() {
+        let mut snapshot = template_snapshot();
+        snapshot["profile"]["notes"] =
+            serde_json::json!(["data:image/png;base64,PRIVATE_IMAGE_BYTES"]);
+        let error = sanitize_poll_descriptor(Some(snapshot)).unwrap_err();
+        assert!(error.contains("config.profile.notes[0]"));
+        assert!(error.contains("参考素材槽位"));
+        assert!(!error.contains("PRIVATE_IMAGE_BYTES"));
+        assert!(!error.contains("base64"));
     }
 
     #[test]

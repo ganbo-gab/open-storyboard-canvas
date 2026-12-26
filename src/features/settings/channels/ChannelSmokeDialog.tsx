@@ -10,7 +10,7 @@ import { getAssetPortableSource } from '@/features/assets/application/assetMedia
 import { previewChannel, submitChannelSmoke } from '@/features/channels/application/channelService';
 import { channelNativeCountParam, listModelModes, resolveModelModeOrFirst } from '@/features/channels/application/modelModes';
 import type { ChannelProfileV2, OperationKind } from '@/features/channels/domain/profile';
-import { isPublicReferenceUrl } from '@/features/channels/domain/referenceErrors';
+import { isReferenceUrlForChannel } from '@/features/channels/domain/referenceErrors';
 import { validateChannelReferenceUrls } from '@/features/channels/domain/template';
 import { getChannelJob, subscribeChannelJob, recoverChannelJob } from '@/features/channels/runtime/channelExecution';
 import type { JobInput, JobRef } from '@/features/channels/runtime/types';
@@ -143,7 +143,7 @@ export function ChannelSmokeDialog({ profile, credential, onClose }: Props) {
               <div className="flex items-center justify-between gap-2"><h3 className="text-xs font-medium">{t('rework.channels.smoke.references')}</h3><UiButton size="sm" icon={<Plus />} onClick={() => setPicker(true)}>{t('rework.assets')}</UiButton></div>
               <div className="flex flex-wrap gap-2"><UiSelect aria-label={t('rework.channels.smoke.referenceKind')} value={kinds.includes(urlKind) ? urlKind : kinds[0]} onChange={event => setUrlKind(mediaKindSchema.parse(event.target.value))}>{kinds.map(kind => <option key={kind} value={kind}>{t(`rework.${kind}`)}</option>)}</UiSelect><UiInput aria-label={t('rework.channels.smoke.publicUrl')} placeholder={t('rework.channels.smoke.publicUrl')} value={url} onChange={event => setUrl(event.target.value)} className="min-w-40 flex-1" /><UiButton size="sm" disabled={!url.trim()} onClick={() => {
                 const source = url.trim();
-                if (!isPublicReferenceUrl(source)) { setError(t('rework.channels.smoke.invalidUrl')); return; }
+                if (!isReferenceUrlForChannel(source, profile.baseUrl)) { setError(t('rework.channels.smoke.invalidUrl')); return; }
                 const kind = kinds.includes(urlKind) ? urlKind : kinds[0];
                 if (!kind) return;
                 setReferences(current => [...current, { name: source, ref: { kind, assetId: crypto.randomUUID(), path: source, mime: 'application/octet-stream' } }]); setUrl('');

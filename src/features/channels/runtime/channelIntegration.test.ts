@@ -31,6 +31,7 @@ import type { GenerateRequest } from '@/commands/ai';
 import { buildGenerateVideoDebugPreview, tauriAiGateway } from '@/features/canvas/infrastructure/tauriAiGateway';
 import { revealChannelCredential, useMemorySecretVault } from '@/features/secrets/testSupport';
 import * as secretVault from '@/features/secrets/secretStore';
+import { useSettingsStore, DEFAULT_IMAGE_HOST_SETTINGS } from '@/stores/settingsStore';
 
 useMemorySecretVault();
 
@@ -83,6 +84,7 @@ beforeEach(async () => {
   mocks.video.mockReset().mockResolvedValue('/local/output.mp4');
   mocks.load.mockReset().mockResolvedValue('data:image/png;base64,FRAME');
   mocks.audio.mockReset().mockResolvedValue('data:audio/mpeg;base64,AUDIO');
+  useSettingsStore.setState({ imageHostSettings: DEFAULT_IMAGE_HOST_SETTINGS });
 });
 afterEach(async () => { useChannelStore.setState({ channels: [], migratedLegacyIds: [] }); await useCustomProvidersStore.getState().replaceAll([]); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
@@ -449,6 +451,22 @@ describe('persistent channels and independent special adapters', () => {
     expect(mocks.image).not.toHaveBeenCalled();
     expect(mocks.create).toHaveBeenCalledOnce();
   });
+  it('recovers a relay URL returned in a Gemini base64 field without resubmitting generation', async () => {
+    mocks.native = true;
+    const config = profile('gemini-relay-url');
+    config.operations['image.generate']!.response = { mode: 'sync', outputs: [{ path: 'candidates[*].content.parts[*].inlineData.data', as: 'base64', kind: 'image' }] };
+    await createChannel(config, 'fixture-key');
+    mocks.http.mockResolvedValueOnce({ status: 200, text: JSON.stringify({ candidates: [{ content: { parts: [{ inlineData: { data: 'https://cdn.example/original.png' } }] } }] }) });
+    mocks.image.mockRejectedValueOnce(new Error('download timed out'));
+    const id = await submitCustomProviderJob(requestFor(config.id));
+    expect(await waitForChannelJob(id)).toMatchObject({ status: 'recoverable_wait', phase: 'download', resumable: true, result_url: 'https://cdn.example/original.png' });
+    expect(mocks.image.mock.calls[0].slice(0, 2)).toEqual(['https://cdn.example/original.png', {}]);
+    expect(mocks.update).toHaveBeenCalledWith(expect.objectContaining({ pollDescriptor: expect.objectContaining({ outputs: [{ kind: 'image', url: 'https://cdn.example/original.png', auth: false }] }) }));
+    await recoverCustomProviderJob(id);
+    expect(await waitForChannelJob(id)).toMatchObject({ status: 'succeeded', result: '/local/output.png' });
+    expect(mocks.http).toHaveBeenCalledOnce();
+    expect(mocks.image).toHaveBeenCalledTimes(2);
+  });
   it('retains sync output handles when download authorization fails and only downloads on recovery', async () => {
     mocks.native = true; const config = profile('vault-download-denied');
     config.operations['image.generate']!.response = { mode: 'sync', outputs: [{ url: '/files/original.png', kind: 'image', auth: true }] };
@@ -743,6 +761,153 @@ describe('ComfyUI snapshot gateway cutover', () => {
 });
 
 describe('channel transport and minimal recovery snapshots', () => {
+  it('restores a mixed inline/URL batch in its original order, downloading only the failed output', async () => {
+    mocks.native = true;
+    const config = profile('mixed-result-recovery');
+    config.operations['image.generate']!.response = { mode: 'sync', outputs: [{ path: 'images[*]', as: 'base64' }] };
+    await createChannel(config, 'fixture-key');
+    mocks.http.mockResolvedValueOnce({ status: 200, text: JSON.stringify({ images: ['AA==', 'https://cdn.example/second.png', 'BB=='] }) });
+    mocks.image.mockResolvedValueOnce({ imagePath: '/local/first.png' }).mockRejectedValueOnce(new Error('download 503'))
+      .mockResolvedValueOnce({ imagePath: '/local/third.png' }).mockResolvedValueOnce({ imagePath: '/local/second.png' });
+    const id = await submitCustomProviderJob(requestFor(config.id));
+    expect(await settled(id)).toMatchObject({ status: 'recoverable_wait', error: expect.stringContaining('2/3') });
+    const lastUpdate = mocks.update.mock.calls.at(-1)?.[0];
+    expect(lastUpdate.pollDescriptor).toMatchObject({ outputIndexes: [1], assets: ['/local/first.png', '', '/local/third.png'] });
+    await recoverCustomProviderJob(id);
+    expect(await waitForChannelJob(id)).toMatchObject({ status: 'succeeded', results: [
+      { kind: 'image', source: '/local/first.png' }, { kind: 'image', source: '/local/second.png' }, { kind: 'image', source: '/local/third.png' },
+    ] });
+    expect(mocks.image).toHaveBeenCalledTimes(4);
+    expect(mocks.image.mock.calls[3][0]).toBe('https://cdn.example/second.png');
+    expect(mocks.http).toHaveBeenCalledTimes(1);
+  });
+  it('rechecks an indexed partial result after native storage removes one completed file', async () => {
+    mocks.native = true;
+    const config = profile('partial-file-removed');
+    await createChannel(config, 'fixture-key');
+    mocks.http.mockResolvedValueOnce({ status: 200, text: '{"data":[{"url":"https://cdn.example/one.png"},{"url":"https://cdn.example/two.png"},{"url":"https://cdn.example/three.png"}]}' });
+    mocks.image.mockResolvedValueOnce({ imagePath: '/local/one.png' }).mockRejectedValueOnce(new Error('temporary failure'))
+      .mockResolvedValueOnce({ imagePath: '/local/three.png' }).mockResolvedValueOnce({ imagePath: '/local/one-restored.png' }).mockResolvedValueOnce({ imagePath: '/local/two.png' });
+    const id = await submitCustomProviderJob(requestFor(config.id));
+    expect(await settled(id)).toMatchObject({ status: 'recoverable_wait', error: expect.stringContaining('2/3') });
+    const descriptor = mocks.update.mock.calls.at(-1)?.[0].pollDescriptor;
+    mocks.get.mockResolvedValue({ job_id: id, status: 'recoverable_wait', local_result_missing: true, poll_descriptor: { ...descriptor, assets: ['', '', '/local/three.png'] } });
+    await recoverCustomProviderJob(id);
+    expect(await waitForChannelJob(id)).toMatchObject({ status: 'succeeded', results: [
+      { kind: 'image', source: '/local/one-restored.png' }, { kind: 'image', source: '/local/two.png' }, { kind: 'image', source: '/local/three.png' },
+    ] });
+    expect(mocks.image.mock.calls.slice(3).map(call => call[0])).toEqual(['https://cdn.example/one.png', 'https://cdn.example/two.png']);
+    expect(mocks.http).toHaveBeenCalledOnce();
+  });
+  it('queries the original async task for fresh links on explicit recovery from an expired saved URL', async () => {
+    mocks.native = true;
+    const config = profile('expired-saved-result');
+    config.operations['image.generate']!.response = { mode: 'async', taskIdPath: 'id', poll: {
+      method: 'GET', path: '/jobs/{{taskId}}', intervalSec: 1, timeoutMin: 2, statusPath: 'status', success: ['done'], failure: ['failure'], outputs: [{ path: 'data[*].url', as: 'url' }],
+    } };
+    await createChannel(config, 'fixture-key');
+    mocks.http.mockResolvedValueOnce({ status: 200, text: '{"id":"original-accepted-task"}' })
+      .mockResolvedValueOnce({ status: 200, text: '{"status":"done","data":[{"url":"https://cdn.example/expired.png"}]}' })
+      .mockResolvedValueOnce({ status: 200, text: '{"status":"done","data":[{"url":"https://cdn.example/fresh.png"}]}' });
+    mocks.image.mockRejectedValueOnce(new Error('下载失败 HTTP 403')).mockRejectedValueOnce(new Error('下载失败 HTTP 403')).mockResolvedValueOnce({ imagePath: '/local/fresh.png' });
+    const id = await submitCustomProviderJob(requestFor(config.id));
+    expect(await settled(id)).toMatchObject({ status: 'recoverable_wait', external_task_id: 'original-accepted-task' });
+    await recoverCustomProviderJob(id);
+    expect(await waitForChannelJob(id)).toMatchObject({ status: 'succeeded', result: '/local/fresh.png', external_task_id: 'original-accepted-task' });
+    expect(mocks.http.mock.calls.map(call => [call[0].method, call[0].url])).toEqual([
+      ['POST', 'https://relay.example/images'], ['GET', 'https://relay.example/jobs/original-accepted-task'], ['GET', 'https://relay.example/jobs/original-accepted-task'],
+    ]);
+    expect(mocks.image.mock.calls.map(call => call[0])).toEqual(['https://cdn.example/expired.png', 'https://cdn.example/expired.png', 'https://cdn.example/fresh.png']);
+    expect(mocks.update.mock.calls.at(-1)?.[0].pollDescriptor.outputs).toEqual([{ kind: 'image', url: 'https://cdn.example/fresh.png', auth: false }]);
+  });
+  it('shows the exact local image count and honors a one-time upload confirmation for a normal reference list', async () => {
+    vi.useRealTimers(); vi.stubGlobal('indexedDB', new IDBFactory()); mocks.native = true;
+    const config = profile('manual-hosting');
+    config.models[0].refs = { image: 3 };
+    config.operations['image.generate']!.imageEncoding = 'url';
+    config.operations['image.generate']!.template = { images: '{{image}}' };
+    useSettingsStore.setState({ imageHostSettings: { ...DEFAULT_IMAGE_HOST_SETTINGS, enabled: true, autoUpload: false, uploadUrl: 'https://uploads.example/manual' } });
+    mocks.http.mockImplementation(async (request: { url: string }) => request.url === 'https://uploads.example/manual'
+      ? { status: 200, text: '{"data":{"url":"https://cdn.example/reference.png"}}' }
+      : { status: 200, text: '{"data":[{"url":"https://cdn.example/result.png"}]}' });
+    const input = channelJobFromRequest(config, config.models[0].id, { ...requestFor(config.id), reference_images: ['/local/one.png', '/local/unused.png'] }, 'image');
+    await expect(submitChannelJob(config, input, 'fixture-key')).rejects.toMatchObject({ slotKind: 'image', referenceCount: 1 });
+    expect(mocks.http).not.toHaveBeenCalled();
+    const id = await submitChannelJob(config, { ...input, referenceUploadConfirmedCount: 1 }, 'fixture-key');
+    expect(await waitForChannelJob(id)).toMatchObject({ status: 'succeeded' });
+    expect(mocks.http.mock.calls[1][0].body.images).toBe('https://cdn.example/reference.png');
+    const phases = mocks.update.mock.calls.map(([request]) => request.phase);
+    expect(phases.indexOf('reference-upload-1-1')).toBeLessThan(phases.indexOf('reference-ready'));
+    expect(phases).toContain('reference-upload-1-1'); expect(phases).toContain('reference-ready');
+    expect(useSettingsStore.getState().imageHostSettings.autoUpload).toBe(false);
+    expect(mocks.create.mock.calls[0][0].pollDescriptor.input).not.toHaveProperty('referenceUploadConfirmedCount');
+    await expect(submitChannelJob(config, input, 'fixture-key')).rejects.toMatchObject({ referenceCount: 1 });
+  });
+  it('identifies the unhostable video and performs no upload in a mixed local reference request', async () => {
+    mocks.native = true;
+    const config = profile('mixed-reference');
+    config.models[0].refs = { image: 2, video: 2 };
+    config.operations['video.generate']!.imageEncoding = 'url';
+    config.operations['video.generate']!.template = { images: '{{images}}', videos: '{{videos}}' };
+    useSettingsStore.setState({ imageHostSettings: { ...DEFAULT_IMAGE_HOST_SETTINGS, enabled: true, autoUpload: true, uploadUrl: 'https://uploads.example/manual' } });
+    const input = channelJobFromRequest(config, config.models[0].id, { ...requestFor(config.id, 'video'), reference_images: ['/local/one.png'], reference_videos: ['/local/clip.mp4'] }, 'video');
+    await expect(submitChannelJob(config, input, 'fixture-key')).rejects.toMatchObject({ slotKind: 'video' });
+    expect(mocks.http).not.toHaveBeenCalled();
+  });
+  it('rejects private references on a cloud profile but sends reachable LAN refs to a local channel', async () => {
+    mocks.native = true;
+    const config = profile('local-reference');
+    config.models[0].refs = { image: 2 };
+    config.operations['image.generate']!.imageEncoding = 'url';
+    config.operations['image.generate']!.template = { images: '{{images}}' };
+    for (const source of ['http://127.0.0.1/one.png', 'http://192.168.1.2/one.png', 'http://[fd00::1]/one.png', 'http://asset.localhost/image.png']) {
+      const input = channelJobFromRequest(config, config.models[0].id, { ...requestFor(config.id), reference_images: [source] }, 'image');
+      await expect(submitChannelJob(config, input, 'fixture-key')).rejects.toMatchObject({ slotKind: 'image' });
+    }
+    expect(mocks.http).not.toHaveBeenCalled();
+    config.baseUrl = 'http://127.0.0.1:8188';
+    const image = 'http://192.168.1.2/one.png';
+    const job = channelJobFromRequest(config, config.models[0].id, { ...requestFor(config.id), reference_images: [image] }, 'image');
+    mocks.http.mockResolvedValueOnce({ status: 200, text: '{"data":[{"url":"https://cdn.example/result.png"}]}' });
+    const id = await submitChannelJob(config, job, 'fixture-key');
+    expect(await waitForChannelJob(id)).toMatchObject({ status: 'succeeded' });
+    expect(mocks.http.mock.calls[0][0]).toMatchObject({ body: { images: [image] } });
+  });
+  it('automatically hosts required local images once and reuses them after changing models', async () => {
+    vi.useRealTimers(); vi.stubGlobal('indexedDB', new IDBFactory()); mocks.native = true;
+    const config = profile('automatic-hosting');
+    config.models[0].refs = { image: 3 };
+    const op = config.operations['image.generate']!;
+    op.imageEncoding = 'url'; op.template = { model: '{{model}}', images: '{{images}}' };
+    useSettingsStore.setState({ imageHostSettings: { ...DEFAULT_IMAGE_HOST_SETTINGS, enabled: true, autoUpload: true, uploadUrl: 'https://uploads.example/automatic' } });
+    mocks.http.mockImplementation(async (request: { url: string }) => request.url === 'https://uploads.example/automatic'
+      ? { status: 200, text: '{"data":{"url":"https://cdn.example/reference.png"}}' }
+      : { status: 200, text: '{"data":[{"url":"https://cdn.example/result.png"}]}' });
+    const job = channelJobFromRequest(config, config.models[0].id, { ...requestFor(config.id), reference_images: ['/local/reference.png'] }, 'image');
+    const id = await submitChannelJob(config, job, 'fixture-key');
+    expect(await waitForChannelJob(id)).toMatchObject({ status: 'succeeded' });
+    expect(mocks.http.mock.calls[1][0].body.images).toEqual(['https://cdn.example/reference.png']);
+    config.models.push({ ...config.models[0], id: 'second-model' });
+    const second = await submitChannelJob(config, { ...job, modelId: 'second-model' }, 'fixture-key');
+    expect(await waitForChannelJob(second)).toMatchObject({ status: 'succeeded' });
+    expect(mocks.http.mock.calls.filter(([request]) => request.url === 'https://uploads.example/automatic')).toHaveLength(1);
+    expect(mocks.http).toHaveBeenCalledTimes(3);
+    for (const [request] of mocks.create.mock.calls) expect(request.pollDescriptor.input.refs).toEqual([]);
+  });
+  it('stops before generation when automatic hosting fails and never retries its upload', async () => {
+    vi.useRealTimers(); vi.stubGlobal('indexedDB', new IDBFactory()); mocks.native = true;
+    const config = profile('automatic-hosting-failure');
+    config.models[0].refs = { image: 3 };
+    config.operations['image.generate']!.imageEncoding = 'url';
+    config.operations['image.generate']!.template = { images: '{{images}}' };
+    useSettingsStore.setState({ imageHostSettings: { ...DEFAULT_IMAGE_HOST_SETTINGS, enabled: true, autoUpload: true, uploadUrl: 'https://uploads.example/failing' } });
+    mocks.http.mockResolvedValue({ status: 503, text: '{}' });
+    const job = channelJobFromRequest(config, config.models[0].id, { ...requestFor(config.id), reference_images: ['/local/reference.png'] }, 'image');
+    const id = await submitChannelJob(config, job, 'fixture-key');
+    expect(await waitForChannelJob(id)).toMatchObject({ status: 'failed', resumable: false, phase: 'prepare', error: expect.stringContaining('第 1/1 张参考图上传失败') });
+    expect(mocks.http).toHaveBeenCalledOnce();
+    expect(mocks.http.mock.calls[0][0].url).toBe('https://uploads.example/failing');
+  });
   it('does not use browser fetch if the native bridge fails', async () => {
     mocks.native = true; mocks.http.mockRejectedValue(new Error('native bridge unavailable'));
     const fetchMock = vi.fn(); vi.stubGlobal('fetch', fetchMock);

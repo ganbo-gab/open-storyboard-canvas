@@ -38,7 +38,7 @@ export interface WorkbenchState extends WorkbenchData {
   selectConversation(id: string): void;
   setDraft(patch: Partial<WorkbenchDraft>): void;
   addReferences(references: readonly WorkbenchReference[]): void;
-  submit(input: WorkbenchSubmitInput): Promise<string>;
+  submit(input: WorkbenchSubmitInput, referenceUploadConfirmedCount?: number): Promise<string>;
   /** Explicit paid action: creates a new task in the original conversation. */
   regenerate(taskId: string): Promise<string>;
   /** Refuses unresolved tasks (including paused, unknown and recoverable work); never removes assets. */
@@ -258,7 +258,7 @@ export function createWorkbenchStore(dependencies: WorkbenchDependencies) {
           });
         }
       },
-      async submit(input) {
+      async submit(input, referenceUploadConfirmedCount) {
         await get().initialize();
         input = withWorkbenchChannelDefaults(input);
         const validation = validateWorkbenchDraft(input, getWorkbenchValidationContext(input));
@@ -292,7 +292,7 @@ export function createWorkbenchStore(dependencies: WorkbenchDependencies) {
           return id;
         }
         try {
-          const submitted = await dependencies.transport.submit(normalized, history);
+          const submitted = referenceUploadConfirmedCount === undefined ? await dependencies.transport.submit(normalized, history) : await dependencies.transport.submit(normalized, history, referenceUploadConfirmedCount);
           if (submitted.jobId) {
             changeTask(id, { jobId: submitted.jobId, status: 'running' });
             await get().poll(id);
@@ -308,6 +308,10 @@ export function createWorkbenchStore(dependencies: WorkbenchDependencies) {
         const task = get().tasks[id];
         const failure = task?.failure;
         const slots = task?.input.referenceSlots;
+        if (task && failure?.code === 'reference.needsPublicUrl' && failure.slotKind === 'image' && failure.referenceCount) {
+          if (confirmation?.confirmed !== true) throw new Error('reference.uploadNotConfirmed');
+          return await get().submit(task.input, failure.referenceCount);
+        }
         if (!task || failure?.code !== 'reference.needsPublicUrl' || !failure.slotKey || !failure.slotKind || !slots?.[failure.slotKey]?.length) {
           throw new Error('reference.retryUnavailable');
         }

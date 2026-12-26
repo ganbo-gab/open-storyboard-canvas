@@ -3,6 +3,11 @@ import { useChannelStore } from '@/features/channels/store/channelStore';
 import { miniMaxVideoProfile } from '@/features/channels/presets/videoModels';
 import type * as ProviderGateway from '../../infrastructure/providerGateway';
 import type { GenerateVideoPayload } from '../ports';
+import { useCanvasStore } from '@/stores/canvasStore';
+import { CANVAS_NODE_TYPES } from '../../domain/canvasNodes';
+import { getChannelCatalogProviders } from '@/features/channels/application/channelCatalog';
+import { buildVideoModelCatalog } from '../videoModelCatalog';
+import { assembleVideoRequest } from './videoRequest';
 
 const mocks = vi.hoisted(() => ({ submit: vi.fn(), upload: vi.fn() }));
 vi.mock('../../infrastructure/providerGateway', async (importOriginal) => ({
@@ -40,6 +45,42 @@ it('maps duration, resolution and ratio chips to typed selected-mode parameter k
   expect(request.extra_params).toMatchObject({ duration: 8, resolution: '2K', ratio: '9:16' });
   expect(request.extra_params).not.toHaveProperty('seconds');
   expect(preview.providerRequest?.body).toMatchObject({ duration: 8, resolution: '2K', ratio: '9:16' });
+});
+it('maps a numeric duration for a channel without explicit modes to the declared wire field', async () => {
+  const profile = structuredClone(miniMaxVideoProfile);
+  profile.models = [{ id: 'range-video', operations: ['video.generate'], params: [{ key: 'duration', label: '时长', type: 'number', min: 5, max: 15, step: 1, default: 10 }] }];
+  profile.operations['video.generate'] = { method: 'POST', path: '/videos', body: 'json', template: { model: '{{model}}', prompt: '{{prompt}}', duration: '{{param.duration}}' }, response: { mode: 'sync', outputs: [{ path: 'url', as: 'url' }] } };
+  useChannelStore.setState({ channels: [{ origin: 'native', profile, migrationIssues: [], createdAt: 1, updatedAt: 1 }] });
+  const payload: GenerateVideoPayload = { model: 'custom:minimax-video:range-video', prompt: 'A crane', size: '', seconds: 12, extraParams: { duration: 10 } };
+  const preview = await buildGenerateVideoDebugPreview(payload);
+  await tauriAiGateway.submitGenerateVideoJob(payload);
+  expect(preview.providerRequest?.body).toMatchObject({ duration: 12 });
+  expect(mocks.submit.mock.calls[0][0].extra_params.duration).toBe(12);
+});
+it.each([
+  { declared: { key: 'duration', label: '时长', type: 'number' as const, required: false }, selected: '', expected: undefined },
+  { declared: { key: 'duration', label: '时长', type: 'enum' as const, default: 'auto', options: [{ label: '自动', value: 'auto' }, { label: '八秒', value: '8s' }] }, selected: 'auto', expected: 'auto' },
+  { declared: { key: 'duration', label: '时长', type: 'enum' as const, default: 'auto', options: [{ label: '自动', value: 'auto' }, { label: '八秒', value: '8s' }] }, selected: '8s', expected: '8s' },
+])('passes the optional or string duration through the real canvas request and channel mapper ($selected)', async ({ declared, selected, expected }) => {
+  const profile = structuredClone(miniMaxVideoProfile);
+  profile.auth = { type: 'none' };
+  profile.models = [{ id: 'duration-demo', operations: ['video.generate'], params: [declared] }];
+  profile.operations['video.generate'] = { method: 'POST', path: '/videos', body: 'json', template: { model: '{{model}}', prompt: '{{prompt}}', duration: '{{param.duration}}' }, response: { mode: 'sync', outputs: [{ path: 'url', as: 'url' }] } };
+  useChannelStore.setState({ channels: [{ origin: 'native', profile, migrationIssues: [], createdAt: 1, updatedAt: 1 }] });
+  const catalog = buildVideoModelCatalog(getChannelCatalogProviders(), undefined);
+  const entry = catalog.find(item => item.modelId === 'duration-demo')!;
+  useCanvasStore.setState({ nodes: [], edges: [] });
+  const id = useCanvasStore.getState().addNode(CANVAS_NODE_TYPES.aiVideo, { x: 0, y: 0 }, { prompt: 'A crane', modelConfig: { entryId: entry.id, duration: selected, resolution: '' } });
+  const request = assembleVideoRequest(id).gatewayPayload;
+  const preview = await buildGenerateVideoDebugPreview(request);
+  await tauriAiGateway.submitGenerateVideoJob(request);
+  if (expected === undefined) {
+    expect(preview.providerRequest?.body).not.toHaveProperty('duration');
+    expect(mocks.submit.mock.calls[0][0].extra_params).not.toHaveProperty('duration');
+  } else {
+    expect(preview.providerRequest?.body).toMatchObject({ duration: expected });
+    expect(mocks.submit.mock.calls[0][0].extra_params.duration).toBe(expected);
+  }
 });
 it('chooses an allowed object enum for correlated Hailuo duration and resolution chips', async () => {
   await tauriAiGateway.submitGenerateVideoJob({ model: 'custom:minimax-video:MiniMax-Hailuo-02', prompt: 'A crane', channelModeId: 'text-to-video',

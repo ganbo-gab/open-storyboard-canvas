@@ -258,6 +258,7 @@ export function TagRelationsDialog({
         ) : null}
 
         <section aria-label={variant === 'connections' ? t('node.tag.targetsLabel') : t('node.tag.membersLabel')}>
+          {variant === 'members' ? <p className="mb-3 text-xs leading-5 text-text-muted">{t('node.tag.membersHint')}</p> : null}
           <div className="mb-2 flex items-center justify-between gap-3 text-xs text-text-muted">
             <span>{variant === 'connections' ? t('node.tag.targetsLabel') : t('node.tag.membersLabel')}</span>
             <span>{t('node.tag.selectedCount', { count: selectedNodeIds.size })}</span>

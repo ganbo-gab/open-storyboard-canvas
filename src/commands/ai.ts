@@ -11,6 +11,7 @@ export interface GenerateRequest {
   reference_audios?: string[];
   channel_mode_id?: string;
   reference_slots?: Record<string, string[]>;
+  reference_upload_confirmed_count?: number;
   /** Requested output count; v2 channels map this to a declared native count parameter. */
   count?: number;
   extra_params?: Record<string, unknown>;

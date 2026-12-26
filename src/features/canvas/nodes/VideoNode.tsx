@@ -1,3 +1,4 @@
+import { isReferencePreparation } from '@/features/channels/domain/referenceUploadProgress';
 import { BatchStackControl } from '@/features/canvas/ui/BatchStackControl';
 import { NodeMediaMetadata } from '../ui/NodeMediaMetadata';
 import { memo, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
@@ -32,6 +33,7 @@ import {
 import { formatGenerationElapsedMs } from '@/features/canvas/ui/generationElapsed';
 import { GenerationJobStatus } from '@/features/canvas/ui/GenerationJobStatus';
 import { GenerationReferenceRetry } from '@/features/canvas/ui/GenerationReferenceRetry';
+import { GenerationResultRecoveryAction } from '@/features/canvas/ui/GenerationResultRecoveryAction';
 import { useCanvasStore } from '@/stores/canvasStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 
@@ -211,11 +213,11 @@ export const VideoNode = memo(({ id, data, selected = false, type, width, height
           <ResultProblemFace
             face={face}
             failedTitle={t(uploadError.trim() ? 'node.videoNode.uploadFailed' : 'node.videoNode.generationFailed')}
-            action={referenceFailure && !uploadError.trim() ? <GenerationReferenceRetry nodeId={id} failure={referenceFailure} /> : null}
+            action={referenceFailure && !uploadError.trim() ? <GenerationReferenceRetry nodeId={id} failure={referenceFailure} /> : <GenerationResultRecoveryAction nodeId={id} />}
           />
         )}
       </div>
-      {isGenerating ? (
+      {isGenerating && !isReferencePreparation(data.generationJobPhase) ? (
         <GenerationProgress
           startedAt={startedAt}
           expectedDurationMs={typeof data.generationDurationMs === 'number' ? data.generationDurationMs : DEFAULT_VIDEO_GENERATION_DURATION_MS}

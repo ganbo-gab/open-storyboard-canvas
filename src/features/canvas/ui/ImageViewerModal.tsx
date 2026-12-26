@@ -94,6 +94,8 @@ export function ImageViewerModal({
       ref={dialogRef}
       role="dialog"
       aria-modal="true"
+      data-canvas-overlay=""
+      data-canvas-wheel="native"
       aria-label={t('viewer.imageAlt')}
       tabIndex={-1}
       className={`fixed ${UI_CONTENT_OVERLAY_INSET_CLASS} z-100 overflow-hidden bg-black/90 backdrop-blur-lg transition-opacity duration-180 ${isVisible ? 'opacity-100' : 'pointer-events-none opacity-0'}`}

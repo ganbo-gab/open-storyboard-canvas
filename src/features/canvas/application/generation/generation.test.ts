@@ -368,6 +368,17 @@ describe('render-independent canvas generation', () => {
     expect(results.every(node => node.data.isGenerating === false && node.data.generationJobId === null && node.data.generationError === 'Network closed after send')).toBe(true);
   });
 
+  it('offers a one-time retry for references obtained from ordinary graph edges', async () => {
+    mocks.image.mockRejectedValueOnce(new ReferenceNeedsPublicUrlError({ kind: 'image' }, 2));
+    const id = source(CANVAS_NODE_TYPES.imageEdit, { prompt: 'Frames', modelConfig: { entryId: 'custom:test:image', ratio: '16:9' } });
+    expect(await submitNodeGeneration(id)).toMatchObject({ ok: false });
+    const [failed] = useCanvasStore.getState().nodes.filter(node => node.type === CANVAS_NODE_TYPES.exportImage);
+    expect(failed.data.generationReferenceFailure).toMatchObject({ sourceNodeId: id, slotKind: 'image', referenceCount: 2 });
+    expect(await retryGenerationWithHostedReference(failed.id, { confirmed: true })).toMatchObject({ ok: true });
+    expect(mocks.image.mock.calls[1][0]).toMatchObject({ referenceUploadConfirmedCount: 2 });
+    expect(mocks.hostUpload).not.toHaveBeenCalled();
+  });
+
   it('keeps a local-slot rejection on the failed result and resubmits only after hosting that slot', async () => {
     mocks.image.mockRejectedValueOnce(new ReferenceNeedsPublicUrlError({ kind: 'image', slot: 'first_frame' }));
     mocks.hostUpload.mockResolvedValue('https://host.test/first.png');

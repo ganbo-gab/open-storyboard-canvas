@@ -6,6 +6,7 @@ import { isAudioFile, isImageFile, isVideoFile, isMaterialFile } from '@/feature
 import { isEditableTarget } from '@/features/canvas/engine/domTargets';
 import { eventMatchesChord, matchShortcut } from '@/features/canvas/engine/shortcuts';
 import { useCanvasStore } from '@/stores/canvasStore';
+import { readCanvasClipboardHtml } from './canvasClipboardHtml';
 
 function namedClipboardFile(file: File, mime: string, fallbackExtension: string, prefix: string): File {
   if (typeof file.name === 'string' && file.name.trim()) return file;
@@ -61,7 +62,8 @@ export function usePasteBridge(handlers: PasteBridgeHandlers): void {
       if (!files.length && fallback) files.push(fallback);
       const text = event.clipboardData?.getData('text/plain') ?? '';
       const content = { mediaFiles: files, mediaFile: files[0] ?? null,
-        imageFile: files.find(isImageFile) ?? null, text };
+        imageFile: files.find(isImageFile) ?? null, text,
+        canvasSnapshot: readCanvasClipboardHtml(event.clipboardData?.getData('text/html') ?? '') };
       void handlersRef.current.pasteFromShortcut(position, content);
     };
     const handleKeyDown = (event: KeyboardEvent) => {

@@ -27,9 +27,9 @@ describe('custom image host configuration and retirement', () => {
     expect(JSON.stringify(migrated)).not.toMatch(/OLD_TOKEN|OLD_PASSWORD|user:password/);
   });
   it('retains explicitly saved current configurations but disables imported ones', () => {
-    const settings = { ...DEFAULT_IMAGE_HOST_SETTINGS, enabled: true, uploadUrl: 'https://uploads.example/send' };
+    const settings = { ...DEFAULT_IMAGE_HOST_SETTINGS, enabled: true, autoUpload: true, uploadUrl: 'https://uploads.example/send' };
     expect(normalizeImageHostSettings(settings)).toEqual(settings);
-    expect(importedImageHostSettings(settings)).toMatchObject({ enabled: false, migrationNotice: 'imported', uploadUrl: settings.uploadUrl });
+    expect(importedImageHostSettings(settings)).toMatchObject({ enabled: false, autoUpload: false, migrationNotice: 'imported', uploadUrl: settings.uploadUrl });
     expect(imageHostConfigurationError(settings)).toBeNull();
   });
   it('rejects invalid paths and headers before upload', () => {

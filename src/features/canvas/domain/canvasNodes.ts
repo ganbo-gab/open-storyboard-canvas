@@ -98,6 +98,7 @@ export interface GenerationReferenceFailure {
   slotKey: string;
   /** Missing when the thrown error did not carry it; such failures offer no upload. */
   slotKind?: 'image' | 'video' | 'audio';
+  referenceCount?: number;
 }
 
 /** Structural read of a node's `generationReferenceFailure`; persisted data is untrusted. */
@@ -106,7 +107,8 @@ export function readGenerationReferenceFailure(data: unknown): GenerationReferen
   const value = data.generationReferenceFailure;
   if (!value || typeof value !== 'object' || !('sourceNodeId' in value) || typeof value.sourceNodeId !== 'string' || !('slotKey' in value) || typeof value.slotKey !== 'string') return null;
   const slotKind = 'slotKind' in value && (value.slotKind === 'image' || value.slotKind === 'video' || value.slotKind === 'audio') ? value.slotKind : undefined;
-  return { sourceNodeId: value.sourceNodeId, slotKey: value.slotKey, ...(slotKind ? { slotKind } : {}) };
+  const referenceCount = 'referenceCount' in value && typeof value.referenceCount === 'number' && Number.isInteger(value.referenceCount) && value.referenceCount > 0 ? value.referenceCount : undefined;
+  return { sourceNodeId: value.sourceNodeId, slotKey: value.slotKey, ...(slotKind ? { slotKind } : {}), ...(referenceCount !== undefined ? { referenceCount } : {}) };
 }
 
 export interface ExportImageNodeData extends NodeImageData {

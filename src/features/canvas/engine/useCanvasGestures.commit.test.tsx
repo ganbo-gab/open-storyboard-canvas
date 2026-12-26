@@ -6,6 +6,7 @@ import type { Viewport } from './viewportMath';
 import { useCanvasGestures } from './useCanvasGestures';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { DEFAULT_CANVAS_MOUSE_BINDINGS } from '@/features/settings/canvasMouseSettings';
+import { ImageViewerModal } from '../ui/ImageViewerModal';
 
 const state = vi.hoisted(() => ({ viewport: { x: 0, y: 0, zoom: 1 }, start: () => {}, end: (_viewport: Viewport) => {}, commit: vi.fn(), begins: vi.fn() }));
 const flow = vi.hoisted(() => ({
@@ -20,11 +21,13 @@ class Pointer extends MouseEvent {
   pointerId = 1;
   constructor(type: string, x = 0, y = 0) { super(type, { bubbles: true, button: 2, clientX: x, clientY: y }); }
 }
-function Surface() {
+function Surface({ viewer = false }: { viewer?: boolean }) {
   const wrapper = useRef<HTMLDivElement>(null);
   const handlers = useCanvasGestures(wrapper, { onViewportCommit: state.commit, onViewportStart: state.begins });
   state.start = handlers.onMoveStart; state.end = handlers.onMoveEnd;
-  return createElement('div', { ref: wrapper, 'data-testid': 'surface' }, createElement('div', { className: 'react-flow__pane', 'data-testid': 'pane' }));
+  return createElement('div', { ref: wrapper, 'data-testid': 'surface' },
+    createElement('div', { className: 'react-flow__pane', 'data-testid': 'pane' }),
+    viewer ? createElement(ImageViewerModal, { open: true, imageUrl: '/test-image.png', imageList: ['/test-image.png'], currentIndex: 0, onClose: () => {}, onNavigate: () => {} }) : null);
 }
 beforeEach(() => {
   useSettingsStore.setState({ canvasMouseBindings: { ...DEFAULT_CANVAS_MOUSE_BINDINGS, rightDrag: 'panCanvas' } });
@@ -37,6 +40,22 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.runAllTimers(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 describe('custom gesture end integration', () => {
+  it.each([false, true])('zooms the preview without moving the canvas (pinch=%s)', ctrlKey => {
+    render(createElement(Surface, { viewer: true }));
+    act(() => vi.advanceTimersByTime(300));
+    const image = document.querySelector<HTMLImageElement>('[role="dialog"] img')!;
+    Object.defineProperties(image, { naturalWidth: { value: 100 }, naturalHeight: { value: 100 }, offsetWidth: { value: 100 }, offsetHeight: { value: 100 } });
+    vi.spyOn(image, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 100, 100));
+    fireEvent.load(image);
+    const wheel = new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -120, clientX: 50, clientY: 50, buttons: 0, ctrlKey });
+    fireEvent(image, wheel);
+    act(() => vi.advanceTimersByTime(1000));
+    expect(wheel.defaultPrevented).toBe(true);
+    expect(Number(/scale\(([^)]+)\)/.exec(image.style.transform)?.[1])).toBeGreaterThan(1);
+    expect(state.viewport).toEqual({ x: 0, y: 0, zoom: 1 });
+    expect(flow.setViewport).not.toHaveBeenCalled();
+    expect(state.commit).not.toHaveBeenCalled();
+  });
   it.each(['pointerup', 'pointercancel', 'blur'] as const)('commits the pending final transform on %s without per-frame commits', (ending) => {
     render(createElement(Surface));
     fireEvent(screen.getByTestId('pane'), new Pointer('pointerdown'));

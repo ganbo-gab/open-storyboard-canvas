@@ -40,6 +40,7 @@ export interface GenerateImagePayload {
   referenceImages?: string[];
   channelModeId?: string;
   referenceSlots?: Record<string, string[]>;
+  referenceUploadConfirmedCount?: number;
   extraParams?: Record<string, unknown>;
 }
 
@@ -49,12 +50,15 @@ export interface GenerateVideoPayload {
   size: string;
   aspectRatio?: string;
   seconds?: number;
+  /** Typed custom-channel duration chip; string enum wire values are preserved. */
+  durationValue?: string | number;
   inputReference?: string;
   referenceImages?: string[];
   referenceVideos?: string[];
   referenceAudios?: string[];
   channelModeId?: string;
   referenceSlots?: Record<string, string[]>;
+  referenceUploadConfirmedCount?: number;
   extraParams?: Record<string, unknown>;
 }
 

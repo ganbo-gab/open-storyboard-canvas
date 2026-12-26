@@ -28,7 +28,9 @@ export function resolveResultFaceState(input: {
   if (!input.busy && input.jobState === 'unknown') {
     return { kind: 'unknown', detail: input.error, safeRecovery: input.safeRecovery === true };
   }
-  if (!input.busy && input.jobState === 'recoverable_wait') return { kind: 'recoverable', detail: input.error };
+  if (!input.busy && input.jobState === 'recoverable_wait') return input.safeRecovery
+    ? { kind: 'recoverable', detail: input.error }
+    : { kind: 'unknown', detail: input.error, safeRecovery: false };
   if (!input.busy && input.error) return { kind: 'failed', detail: input.error };
   return { kind: 'waiting' };
 }
@@ -55,6 +57,7 @@ export function ResultProblemFace({ face, failedTitle, action }: { face: ResultF
             ? t(face.safeRecovery ? 'generationJob.unknownSafeHint' : 'generationJob.unknownBlockedHint')
             : t('generationJob.recoverableHint')}
         </span>
+        {action}
       </div>
     );
   }

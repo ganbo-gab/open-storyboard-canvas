@@ -3,7 +3,7 @@ import { templateVariables, validateProfile } from './profile';
 import type { JobInput, JobRef, JsonValue, RequestPreview } from '../runtime/types';
 import { resolveModelMode } from '../application/modelModes';
 import { compileReferenceMentions } from './mentions';
-import { isPublicReferenceUrl, ReferenceNeedsPublicUrlError } from './referenceErrors';
+import { isReferenceUrlForChannel, ReferenceNeedsPublicUrlError } from './referenceErrors';
 import { sameParameterValue } from './parameterValue';
 
 export type ImageEncoding = 'url' | 'data-url' | 'base64';
@@ -225,13 +225,17 @@ function referencedByTemplate(ref: JobRef, index: number, job: JobInput, used: s
 }
 
 /** Validate URL-only references synchronously before any durable job or paid submit. */
-export function validateChannelReferenceUrls(profile: ChannelProfileV2, job: JobInput): void {
+export function channelReferencesNeedingUrl(profile: ChannelProfileV2, job: JobInput): JobRef[] {
   const op = resolveJobOperation(profile, job);
-  if (op.imageEncoding !== 'url') return;
+  if (op.imageEncoding !== 'url') return [];
   const used = [...templateVariables(op.path), ...templateVariables(op.template)];
-  for (const [index, ref] of job.refs.entries()) {
-    if (referencedByTemplate(ref, index, job, used) && !isPublicReferenceUrl(ref.path)) throw new ReferenceNeedsPublicUrlError(ref);
-  }
+  return job.refs.filter((ref, index) => referencedByTemplate(ref, index, job, used) && !isReferenceUrlForChannel(ref.path, profile.baseUrl));
+}
+export function validateChannelReferenceUrls(profile: ChannelProfileV2, job: JobInput): void {
+  const refs = channelReferencesNeedingUrl(profile, job);
+  // A media URL must be corrected before the image host can help.
+  const ref = refs.find(item => item.kind !== 'image') ?? refs[0];
+  if (ref) throw new ReferenceNeedsPublicUrlError(ref, ref.kind === 'image' ? refs.length : undefined);
 }
 
 export async function renderRequest(profile: ChannelProfileV2, job: JobInput, apiKey: string, resolveRef: ResolveRef, taskId?: string, submit?: unknown, result = false, poll?: unknown): Promise<RenderedRequest> {

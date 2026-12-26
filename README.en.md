@@ -27,7 +27,7 @@ Connect multi-provider AI models, reference assets, an infinite node canvas, a 3
 
 Built for AI filmmakers, comic artists, and storyboard creators, it lets you test models quickly in a generation workbench, compose reusable node workflows on an infinite canvas, block cameras and characters in 3D, and keep your projects and assets stored locally on your machine without vendor lock-in.
 
-> Current source version: **v0.2.2** (**macOS** & **Windows**). The capabilities below reflect the current source tree; check [GitHub Releases](https://github.com/ganbo-gab/open-storyboard-canvas/releases) for exact release package contents.
+> Current source version: **v0.2.3** (**macOS** & **Windows**). The capabilities below reflect the current source tree; check [GitHub Releases](https://github.com/ganbo-gab/open-storyboard-canvas/releases) for exact release package contents.
 
 ---
 
@@ -114,7 +114,7 @@ npm run tauri dev
 
 - **Verification Scope**: As of `2026-11-09`, frontend automated checks pass across 350 files / 3,208 tests alongside Rust contract tests and controlled agent/task-health regressions. Controlled tests do not guarantee every third-party relay or upstream provider works identically. Large-canvas zoom has been measured on native macOS (initial low-zoom long frames still occur in 1,000-node scenes; constant 60 fps is not guaranteed); Windows native interaction still requires broader real-device verification.
 - **Experimental Features**: Built-in Agents and the Stage Agent remain under active iteration. The 3D stage currently uses a single V1 spatial track per object and primitive/imported asset composition rather than full mesh modeling.
-- **macOS Code Signing**: Releases `v0.2.0`–`v0.2.2` use ad-hoc signing, so macOS Keychain may prompt again per credential after upgrading (see [docs/release/macos-signing.md](docs/release/macos-signing.md)).
+- **macOS Code Signing**: Releases `v0.2.0`–`v0.2.3` use ad-hoc signing, so macOS Keychain may prompt again per credential after upgrading (see [docs/release/macos-signing.md](docs/release/macos-signing.md)).
 - **Data, Privacy & Billing**: Projects and media references stay local by default with no cloud sync account. Generation prompts and references are sent only to the providers or local tools you configure; billing, moderation, and data retention follow each provider's terms.
 
 ---
@@ -123,6 +123,7 @@ npm run tauri dev
 
 See [GitHub Releases](https://github.com/ganbo-gab/open-storyboard-canvas/releases) for full release notes:
 
+- **v0.2.3** — On-demand reference hosting with targeted refresh, original-task multi-result recovery, typed video duration, image clipboard, preview-wheel zoom, and large group bounds. ([Chinese notes](docs/releases/v0.2.3.md))
 - **v0.2.2** — Unified model configuration across live requests, agent queries, and history diagnostics; accurate aspect ratios on pending placeholders; single-row composer layout polish; fixed credential idle false-lock and sticky transient errors; removed ~1,360 lines of dead code. ([Chinese notes](docs/releases/v0.2.2.md))
 - **v0.2.1** — Independent configuration for 9 mouse click/double-click/drag bindings plus scroll wheel with recommended and classic presets; fixed hand-tool edit lock and selection/menu conflicts. ([Chinese notes](docs/releases/v0.2.1.md))
 - **v0.2.0** — Major modular architecture refactor across the canvas engine, unified channels, generation/task recovery, agent execution, credential isolation, and asset management. ([Chinese notes](docs/releases/v0.2.0.md))

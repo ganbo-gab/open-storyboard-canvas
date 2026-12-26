@@ -331,6 +331,8 @@
     "fullModeEnable": "Enable full execution"
   },
   "generationJob": {
+    "referencePreparing": "Preparing reference image {{index}}/{{total}}",
+    "referenceReady": "Reference images ready to submit",
     "status": {
       "queued": "Queued",
       "submitting": "Submitting request",
@@ -358,7 +360,7 @@
     "unknownSafeHint": "An upstream recovery handle is available for a manual safe recovery",
     "recoverableTitle": "Safe recovery available",
     "recoverableDescription": "The upstream task handle was preserved, so the generation request does not need to be submitted again.",
-    "recoverableHint": "Select the node, then choose Safe Recovery",
+    "recoverableHint": "Retrieve the original result without generating again",
     "taskPanelTitle": "Generation tasks",
     "desktopPersistenceNotice": "Stored locally and available after restarting the app",
     "webPersistenceNotice": "Web mode cannot recover tasks after this page closes",
@@ -2275,6 +2277,7 @@
       "groupName": "Tag group name",
       "view": "View",
       "viewMembers": "View tag group members",
+      "membersHint": "Choose members here. Resizing the frame changes its visual bounds, not its members. A node can belong to several tag groups.",
       "locateMember": "Locate member",
       "memberTypes": {
         "image": "Image",
@@ -3071,7 +3074,7 @@
     "keybindingsDesc": "Configure mouse actions, canvas pan, and WASD movement habits",
     "imageHosting": {
       "title": "Custom image host",
-      "desc": "Connect your own upload endpoint. Disabled by default; each reference upload requires confirmation.",
+      "desc": "Connect your own image host for models that require image URLs.",
       "uploadUrl": "Upload URL (POST)",
       "uploadUrlPlaceholder": "Enter the complete upload URL from your service",
       "uploadHelp": "Uploads the image as multipart/form-data. No path is appended and no account login is performed.",
@@ -3085,7 +3088,13 @@
       "removeHeader": "Remove header",
       "headersHelp": "Follow your service documentation, for example Authorization → Bearer your-token. Header values are stored in the credential vault. Leave Content-Type to the uploader.",
       "enable": "Enable my configured upload endpoint",
-      "enableDesc": "Saving does not upload anything. Images are sent to this address only after you confirm a reference upload.",
+      "enableDesc": "Saving does not upload images. Upload references manually or enable automatic uploads below.",
+      "autoUpload": "Upload reference images when generating",
+      "autoUploadDesc": "When a model needs public image URLs, upload the local references it uses to the endpoint above. Recently uploaded identical images are reused across models.",
+      "clearCache": "Upload references again next time",
+      "clearCacheDesc": "Clear reused upload URLs if host links have expired. Local media is kept.",
+      "cacheCleared": "Reuse records cleared. References will be uploaded as needed next time.",
+      "cacheClearFailed": "Could not clear reuse records. Reopen Settings and try again.",
       "previousEndpoint": "Previous endpoint:",
       "migration": {
         "retired-provider": "The bundled host has been retired. Existing media is retained. Configure and enable your own endpoint to upload new images.",
@@ -3597,6 +3606,13 @@
   "reference": {
     "needsPublicUrl": "Slot {{slotKey}} requires an upstream-accessible HTTP(S) URL. Local media is never uploaded automatically.",
     "uploadConfirmTitle": "Confirm reference image upload",
+    "refreshImage": "Re-upload only this image",
+    "refreshDescription": "Upload this original image to the configured host again, bypassing its cached link without generating anything. Confirm it can be shared.",
+    "refreshRunning": "Re-uploading…",
+    "refreshSuccess": "This image link has been refreshed for future host-based generation.",
+    "refreshTemporary": "Upload succeeded, but the host returned a temporary link that cannot be reused later.",
+    "refreshFailure": "Re-upload failed. Other images' cached links are unchanged.",
+    "uploadRequestConfirmDescription": "Upload the {{count}} local reference images used by this request to your configured image host, then submit the generation. Confirm these images can be shared.",
     "uploadConfirmDescription": "Upload the images in slot {{slotKey}} ({{count}}) to your configured image host, replace the local media with their public URLs and submit again. Confirm that they contain no sensitive information.",
     "uploadNotConfirmed": "Reference image upload requires explicit confirmation.",
     "publicUrlRequiredForMedia": "The configured image host supports images only. Supply an accessible HTTP(S) URL for video or audio.",

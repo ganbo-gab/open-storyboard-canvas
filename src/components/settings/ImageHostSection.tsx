@@ -5,10 +5,12 @@ import { UiButton, UiCheckbox, UiIconButton, UiInput } from '@/components/ui';
 import { SecretField } from '@/features/secrets/SecretField';
 import type { ImageHostSettings } from '@/features/settings/imageHostSettings';
 import { ImageHostConfigurationAssistant } from './ImageHostConfigurationAssistant';
+import { clearHostedImageCache } from '@/features/canvas/application/hostedImageCache';
 
 export function ImageHostSection({ value, onChange }: { value: ImageHostSettings; onChange(value: ImageHostSettings): void }) {
   const { t } = useTranslation();
   const [headerError, setHeaderError] = useState('');
+  const [cacheStatus, setCacheStatus] = useState('');
   const update = (patch: Partial<ImageHostSettings>) => onChange({ ...value, ...patch });
   const headers = Object.entries(value.extraHeaders);
   return <div className="mx-auto max-w-3xl space-y-5">
@@ -62,5 +64,17 @@ export function ImageHostSection({ value, onChange }: { value: ImageHostSettings
       <UiCheckbox aria-label={t('settings.imageHosting.enable')} checked={value.enabled} onCheckedChange={(enabled) => update({ enabled, ...(enabled ? { migrationNotice: undefined } : {}) })} className="mt-0.5 shrink-0" />
       <span><span className="block text-sm font-medium text-text-dark">{t('settings.imageHosting.enable')}</span><span className="mt-1 block text-xs leading-5 text-text-muted">{t('settings.imageHosting.enableDesc')}</span></span>
     </label>
+    <label className="flex items-start gap-3 rounded-xl border border-[var(--line)] bg-surface p-4">
+      <UiCheckbox aria-label={t('settings.imageHosting.autoUpload')} checked={value.autoUpload === true} disabled={!value.enabled} onCheckedChange={(autoUpload) => update({ autoUpload })} className="mt-0.5 shrink-0" />
+      <span><span className="block text-sm font-medium text-text-dark">{t('settings.imageHosting.autoUpload')}</span><span className="mt-1 block text-xs leading-5 text-text-muted">{t('settings.imageHosting.autoUploadDesc')}</span></span>
+    </label>
+    <div>
+      <UiButton size="sm" onClick={() => {
+        setCacheStatus('');
+        void clearHostedImageCache().then(() => setCacheStatus(t('settings.imageHosting.cacheCleared')))
+          .catch(() => setCacheStatus(t('settings.imageHosting.cacheClearFailed')));
+      }}>{t('settings.imageHosting.clearCache')}</UiButton>
+      <p role={cacheStatus ? 'status' : undefined} className="mt-2 text-xs text-text-muted">{cacheStatus || t('settings.imageHosting.clearCacheDesc')}</p>
+    </div>
   </div>;
 }

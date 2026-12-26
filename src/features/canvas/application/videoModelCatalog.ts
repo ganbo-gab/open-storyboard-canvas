@@ -20,6 +20,7 @@ import { useChannelCatalogProviders, channelModelForProvider, channelParameterVa
 import { listModelModes, type ResolvedMode } from '@/features/channels/application/modelModes';
 import { RATIO_PARAM_KEYS, SIZE_PARAM_KEYS } from '@/features/channels/domain/profile';
 import { readComfyUIWorkflows, type ComfyUIWorkflowDefinition } from '@/features/channels/application/comfyWorkflows';
+import { resolveVideoDuration } from './videoDuration';
 
 export interface VideoCatalogEntry {
   id: string;
@@ -225,7 +226,8 @@ export function useVideoModelCatalog(): VideoCatalogEntry[] {
 
 export function resolveVideoModelConfig(
   catalog: readonly VideoCatalogEntry[],
-  current?: VideoModelConfigValue | null
+  current?: VideoModelConfigValue | null,
+  modeId?: string,
 ): VideoModelConfigValue | undefined {
   const currentEntry = current
     ? catalog.find((entry) => entry.id === resolveChannelCatalogModelId(current.entryId) && entry.usable)
@@ -237,10 +239,7 @@ export function resolveVideoModelConfig(
   if (!entry) {
     return undefined;
   }
-  const defaultDuration = entry.supportedDurations[0] ?? DEFAULT_DURATIONS[0];
-  const duration = current?.duration && entry.supportedDurations.includes(current.duration)
-    ? current.duration
-    : defaultDuration;
+  const duration = resolveVideoDuration(entry, current?.duration, modeId);
   const resolution = current?.resolution && entry.supportedResolutions.includes(current.resolution)
     ? current.resolution
     : entry.supportedResolutions[0] ?? DEFAULT_RESOLUTIONS[0];

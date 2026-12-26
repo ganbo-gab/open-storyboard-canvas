@@ -99,7 +99,7 @@ export async function testChannelModels(profile: ChannelProfileV2, credential = 
   // Testing never falls back to a paid chat/image submit.
   if (!profile.operations['models.list']) return { ok: false as const, error: { category: 'validation' as const, message: '渠道未声明免费的 models.list 操作', retryable: false } };
   return new TemplateAdapter({ profile: channelProfileSchema.parse(profile), apiKey: credential,
-    http: createChannelHttpTransport(), resolveRef: resolveChannelRef }).listModels(signal);
+    http: createChannelHttpTransport(), resolveRef: (ref, encoding) => resolveChannelRef(ref, encoding, profile.baseUrl) }).listModels(signal);
 }
 /** Explicit paid-operation boundary. The caller owns confirmation; no automatic smoke call occurs on save/import/test. */
 export async function submitChannelSmoke(profile: ChannelProfileV2, job: JobInput, credential = getChannelCredential(profile.id), signal?: AbortSignal): Promise<string> {
@@ -162,7 +162,7 @@ export async function submitChannelChat(profile: ChannelProfileV2, modelId: stri
   const job = channelChatInput(profile, modelId, { ...record, stream: false });
   let raw: unknown; let status: number | undefined;
   const result = await new TemplateAdapter({ profile, apiKey: getChannelCredential(profile.id),
-    http: createChannelHttpTransport(), resolveRef: resolveChannelRef,
+    http: createChannelHttpTransport(), resolveRef: (ref, encoding) => resolveChannelRef(ref, encoding, profile.baseUrl),
     onChatResponse: (response, http) => { raw = response; status = http.status; } }).submit(job, signal);
   if (result.state !== 'done') {
     if (result.state === 'submitted') throw new Error('chat 操作必须返回同步文本结果');
@@ -180,7 +180,7 @@ export async function* streamChannelChat(profile: ChannelProfileV2, modelId: str
   const job = channelChatInput(profile, modelId, { ...record, stream: true });
   const op = resolveJobOperation(profile, job);
   if (op.response.mode !== 'sync') throw new Error('chat 流式操作必须是同步响应');
-  const rendered = await renderRequest(profile, job, getChannelCredential(profile.id), resolveChannelRef);
+  const rendered = await renderRequest(profile, job, getChannelCredential(profile.id), (ref, encoding) => resolveChannelRef(ref, encoding, profile.baseUrl));
   rendered.request.signal = signal;
   yield* createChannelHttpStreamTransport(undefined, onStatus)(rendered.request);
 }

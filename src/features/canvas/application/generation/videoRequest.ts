@@ -9,6 +9,7 @@ import { buildCameraPrompt } from '../cameraPromptLibrary';
 import { DEFAULT_VIDEO_INPUT_SCHEMA, normalizeVideoInputSchema, getVideoReferenceOverflow, type VideoInputSchema } from '../videoInputSchema';
 import { parseDreaminaTransitionSegments, validateDreaminaVideoRequest } from '../dreaminaCapabilities';
 import { GenerationInputError } from './types';
+import { videoDurationParameter, validNumericDuration } from '../videoDuration';
 function resolveConfigEntry(
   catalog: readonly VideoCatalogEntry[],
   config?: VideoModelConfigValue
@@ -42,7 +43,7 @@ export function assembleVideoRequest(id: string) {
       getChannelCatalogProviders(),
       latestSettings.dreaminaStatus
     );
-    const latestModelConfig = resolveVideoModelConfig(latestCatalog, latestData.modelConfig);
+    const latestModelConfig = resolveVideoModelConfig(latestCatalog, latestData.modelConfig, latestData.channelModeId);
     const latestEntry = resolveConfigEntry(latestCatalog, latestModelConfig);
     const latestReferences = collectInputReferences(id, latestCanvasState.nodes, latestCanvasState.edges);
     const basePrompt = normalizeReferenceTokensForSubmission(latestPromptDraft, latestReferences);
@@ -89,6 +90,10 @@ export function assembleVideoRequest(id: string) {
     if (!latestEntry.usable) {
       const message = latestEntry.notReadyReason ?? t('node.aiVideo.noVideoProvider');
       throw new GenerationInputError('missing-credentials', message);
+    }
+    const durationParam = videoDurationParameter(latestEntry, latestData.channelModeId);
+    if (durationParam?.type === 'number' && (durationParam.required || latestModelConfig.duration.trim()) && !validNumericDuration(durationParam, latestModelConfig.duration)) {
+      throw new GenerationInputError('invalid-input', `请填写有效的${durationParam.label}${durationParam.min !== undefined && durationParam.max !== undefined ? `（${durationParam.min}–${durationParam.max} 秒）` : ''}。`);
     }
     const latestInputSchema = resolveEntryInputSchema(latestEntry);
     const latestIncomingImages = latestInputSchema.images.enabled
@@ -167,13 +172,14 @@ export function assembleVideoRequest(id: string) {
         model: latestModelConfig.entryId,
         size: latestModelConfig.resolution,
         aspectRatio: latestModelConfig.aspectRatio,
-        seconds: Number(latestModelConfig.duration) || undefined,
+        seconds: latestModelConfig.duration.trim() && Number.isFinite(Number(latestModelConfig.duration)) ? Number(latestModelConfig.duration) : undefined,
+        ...(durationParam && latestModelConfig.duration.trim() ? { durationValue: durationParam.type === 'number' ? Number(latestModelConfig.duration) : latestModelConfig.duration } : {}),
         referenceImages: latestIncomingImages,
         referenceVideos: latestIncomingVideos,
         referenceAudios: latestIncomingAudios,
         channelModeId: latestData.channelModeId,
         referenceSlots: latestData.referenceSlots,
-        extraParams,
+        extraParams: durationParam && !latestModelConfig.duration.trim() ? Object.fromEntries(Object.entries(extraParams ?? {}).filter(([key]) => key !== durationParam.key)) : extraParams,
       },
     };
 }

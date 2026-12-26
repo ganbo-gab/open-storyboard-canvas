@@ -57,7 +57,7 @@ export function ReferenceUploadAction({ failure, slotSourceCount, onUploadConfir
         isOpen={confirming}
         tone="primary"
         title={t('reference.uploadConfirmTitle')}
-        description={t('reference.uploadConfirmDescription', { slotKey: failure.slotKey, count: slotSourceCount })}
+        description={t(failure.referenceCount ? 'reference.uploadRequestConfirmDescription' : 'reference.uploadConfirmDescription', { slotKey: failure.slotKey, count: slotSourceCount })}
         confirmLabel={t('reference.uploadConfirm')}
         onConfirm={upload}
         onClose={() => setConfirming(false)}

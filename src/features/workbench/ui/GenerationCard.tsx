@@ -1,3 +1,4 @@
+import { referencePreparationLabel } from '@/features/channels/domain/referenceUploadProgress';
 import { useEffect, useState } from "react";
 import {
   Copy,
@@ -124,7 +125,7 @@ export function GenerationCard({ task }: Props) {
           className="mt-5 flex items-center gap-3 rounded-xl border border-[var(--line)] bg-[var(--field-bg)] p-5 text-xs text-text-muted"
         >
           <Loader2 className="h-4 w-4 animate-spin text-accent" />
-          {t("rework.generating")}
+          {referencePreparationLabel(task.job?.phase, t) ?? t("rework.generating")}
           <span className="ml-auto font-mono tabular-nums">
             {(Math.max(0, time - (task.tracking?.startedAt ?? task.createdAt)) / 1000).toFixed(1)}s
           </span>
@@ -168,8 +169,8 @@ export function GenerationCard({ task }: Props) {
           {task.failure?.code === "reference.needsPublicUrl" && task.failure.slotKey && (
             <ReferenceUploadAction
               className="mt-2 items-start"
-              failure={{ slotKey: task.failure.slotKey, slotKind: task.failure.slotKind }}
-              slotSourceCount={task.input.referenceSlots?.[task.failure.slotKey]?.length ?? 0}
+              failure={{ slotKey: task.failure.slotKey, slotKind: task.failure.slotKind, referenceCount: task.failure.referenceCount }}
+              slotSourceCount={task.failure.referenceCount ?? task.input.referenceSlots?.[task.failure.slotKey]?.length ?? 0}
               onUploadConfirmed={async (confirmation) => {
                 await useWorkbenchStore.getState().retryWithHostedReference(task.id, confirmation);
               }}

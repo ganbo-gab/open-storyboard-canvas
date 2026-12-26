@@ -1,4 +1,8 @@
-import { readSystemClipboard, writeSystemClipboardText } from '@/commands/image';
+import { readSystemClipboard, writeSystemClipboardText, copyImageSourceToClipboard } from '@/commands/image';
+import { isTauri } from '@tauri-apps/api/core';
+import { getAssetDisplaySource, getAssetPortableSource } from '@/features/assets/application/assetMediaStorage';
+import { loadImageElement } from '@/features/canvas/application/imageData';
+import { canvasClipboardHtml, readCanvasClipboardHtml } from './canvasClipboardHtml';
 import { isAudioFile, isImageFile, isVideoFile, type DroppedMaterialSource } from '@/features/canvas/application/imageDragDrop';
 import { DEFAULT_NODE_WIDTH, type CanvasNode, type CanvasEdge } from '@/features/canvas/domain/canvasNodes';
 
@@ -134,6 +138,7 @@ export interface ClipboardContentReadResult {
   mediaFile: File | null;
   imageFile: File | null;
   text: string;
+  canvasSnapshot?: string;
   readFailed?: boolean;
   mediaFiles?: File[];
   filePaths?: string[];
@@ -186,8 +191,10 @@ async function readBrowserClipboardContent(): Promise<ClipboardContentReadResult
     const items = await navigator.clipboard.read();
     const mediaFiles: File[] = [];
     let text = '';
+    let canvasSnapshot: string | undefined;
     for (const item of items) {
       if (item.types.includes('text/plain')) text = await (await item.getType('text/plain')).text();
+      if (item.types.includes('text/html')) canvasSnapshot = readCanvasClipboardHtml(await (await item.getType('text/html')).text());
       const type = item.types.find(type => /^(image|video|audio)\//.test(type));
       if (type) {
         const blob = await item.getType(type);
@@ -196,7 +203,7 @@ async function readBrowserClipboardContent(): Promise<ClipboardContentReadResult
       }
     }
     const mediaFile = mediaFiles[0] ?? null;
-    return { mediaFiles, mediaFile, imageFile: isImageFile(mediaFile) ? mediaFile : null, text };
+    return { mediaFiles, mediaFile, imageFile: isImageFile(mediaFile) ? mediaFile : null, text, canvasSnapshot };
   } catch {
     // A denied binary read must not silently paste a different text representation.
     return emptyClipboardContent(true);
@@ -218,6 +225,7 @@ async function readTauriClipboardContent(): Promise<ClipboardContentReadResult |
         mediaFile: imageFile,
         imageFile,
         text: systemClipboard.text ?? '',
+        canvasSnapshot: systemClipboard.canvasSnapshot ?? undefined,
             filePaths: systemClipboard.filePaths ?? [],
       };
     }
@@ -256,6 +264,28 @@ export async function writeTextToClipboard(text: string): Promise<void> {
   if (!copied) {
     throw new Error('Failed to copy text');
   }
+}
+
+export async function writeCanvasImageToClipboard(source: string, snapshot: string): Promise<void> {
+  if (isTauri()) {
+    await copyImageSourceToClipboard(await getAssetPortableSource(source), snapshot);
+    return;
+  }
+  if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') throw new Error('当前环境不支持复制图片，请使用桌面版或更新浏览器。');
+  const png = (async () => {
+    const image = await loadImageElement(await getAssetDisplaySource(source));
+    const canvas = document.createElement('canvas');
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('无法读取要复制的图片。');
+    context.drawImage(image, 0, 0);
+    return await new Promise<Blob>((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('无法复制图片。')), 'image/png'));
+  })();
+  await navigator.clipboard.write([new ClipboardItem({
+    'image/png': png,
+    'text/html': new Blob([canvasClipboardHtml(snapshot)], { type: 'text/html' }),
+  })]);
 }
 
 /** Only standalone media URLs/paths become media; normal copied prose stays text. */

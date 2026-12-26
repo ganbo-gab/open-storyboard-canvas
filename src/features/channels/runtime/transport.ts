@@ -7,7 +7,7 @@ import { useSettingsStore } from '@/stores/settingsStore';
 import { getAssetPortableSource } from '@/features/assets/application/assetMediaStorage';
 import type { HttpRequest, ResolveRef } from '../domain/template';
 import type { HttpTransport } from './templateAdapter';
-import { isPublicReferenceUrl, ReferenceNeedsPublicUrlError } from '../domain/referenceErrors';
+import { isReferenceUrlForChannel, ReferenceNeedsPublicUrlError } from '../domain/referenceErrors';
 import { formatChannelError, normalizeChannelError, redactChannelErrorText } from '../domain/errors';
 import { resolveSecretTokens, resolveSecretValue } from '@/features/secrets/secretStore';
 import { createSecretResponseRedactor } from '@/features/secrets/transportSecrets';
@@ -119,9 +119,9 @@ export async function blobDataUrl(blob: Blob): Promise<string> {
   reader.onerror = () => reject(reader.error ?? new Error('无法读取素材')); reader.readAsDataURL(blob);
   return promise;
 }
-export const resolveChannelRef: ResolveRef = async (ref, encoding) => {
+export const resolveChannelRef = async (ref: Parameters<ResolveRef>[0], encoding: Parameters<ResolveRef>[1], baseUrl?: string): Promise<string> => {
   if (encoding === 'url') {
-    if (!isPublicReferenceUrl(ref.path)) throw new ReferenceNeedsPublicUrlError(ref);
+    if (!isReferenceUrlForChannel(ref.path, baseUrl)) throw new ReferenceNeedsPublicUrlError(ref);
     return ref.path;
   }
   let dataUrl = await getAssetPortableSource(ref.path);

@@ -266,6 +266,7 @@ export const tauriAiGateway: AiGateway = {
       reference_images: normalizedReferenceImages,
       channel_mode_id: payload.channelModeId,
       reference_slots: payload.referenceSlots,
+      ...(payload.referenceUploadConfirmedCount !== undefined ? { reference_upload_confirmed_count: payload.referenceUploadConfirmedCount } : {}),
       extra_params: payload.extraParams,
     };
     if (isDreaminaModel(payload.model)) return await submitDreaminaJob(request);
@@ -299,6 +300,7 @@ export const tauriAiGateway: AiGateway = {
       reference_audios: payload.referenceAudios,
       channel_mode_id: payload.channelModeId,
       reference_slots: payload.referenceSlots,
+      ...(payload.referenceUploadConfirmedCount !== undefined ? { reference_upload_confirmed_count: payload.referenceUploadConfirmedCount } : {}),
       extra_params: {
         ...(payload.extraParams ?? {}),
         ...(typeof payload.seconds === 'number' ? { seconds: payload.seconds } : {}),

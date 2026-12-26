@@ -1,6 +1,7 @@
 import { useMemo, useSyncExternalStore } from 'react';
 import { useCustomProvidersStore, type CustomProviderConfig } from '@/stores/customProvidersStore';
-import { getChannelCredential, projectChannelProviders, subscribeChannelCredentials, useChannelStore, isSpecialLegacyProvider } from '../store/channelStore';
+import { getChannelCredential, getChannelCredentialState, projectChannelProviders, subscribeChannelCredentials, useChannelStore, isSpecialLegacyProvider } from '../store/channelStore';
+import { credentialState, secretRefFromToken } from '@/features/secrets/secretStore';
 import { modelSpecSchema, type ModelSpec } from '../domain/profile';
 import { listModelModes, type ResolvedMode } from './modelModes';
 import { parseCustomProviderModelId } from '@/features/canvas/application/imageProviderContracts';
@@ -23,7 +24,10 @@ export function useChannelCatalogProviders(): CustomProviderConfig[] {
   const channels = useChannelStore((state) => state.channels);
   const providers = useCustomProvidersStore((state) => state.providers);
   const credentials = useSyncExternalStore(subscribeChannelCredentials,
-    () => channels.map(({ profile }) => getChannelCredential(profile.id)).join('\u0000'));
+    () => JSON.stringify([
+      channels.map(({ profile }) => [getChannelCredential(profile.id), getChannelCredentialState(profile.id)]),
+      providers.filter(isSpecialLegacyProvider).map(provider => credentialState(provider.credentialRef ?? secretRefFromToken(provider.apiKey))),
+    ]));
   return useMemo(() => [...projectChannelProviders(channels), ...providers.filter(isSpecialLegacyProvider)], [channels, providers, credentials]);
 }
 export function channelModelForProvider(provider: CustomProviderConfig, modelId: string): ModelSpec | undefined {

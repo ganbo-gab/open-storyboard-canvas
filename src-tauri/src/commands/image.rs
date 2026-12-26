@@ -725,6 +725,7 @@ pub struct SystemClipboardContent {
     pub image: Option<SystemClipboardImage>,
     pub text: Option<String>,
     pub file_paths: Vec<String>,
+    pub canvas_snapshot: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -3533,7 +3534,10 @@ pub async fn save_image_source_to_app_debug_dir(
 }
 
 #[tauri::command]
-pub async fn copy_image_source_to_clipboard(source: String) -> Result<(), String> {
+pub async fn copy_image_source_to_clipboard(
+    source: String,
+    canvas_snapshot: Option<String>,
+) -> Result<(), String> {
     let trimmed = source.trim();
     if trimmed.is_empty() {
         return Err("Image source is empty".to_string());
@@ -3541,8 +3545,11 @@ pub async fn copy_image_source_to_clipboard(source: String) -> Result<(), String
 
     let (bytes, _extension) = resolve_source_bytes(trimmed).await?;
     let image = image::load_from_memory(&bytes)
-        .map_err(|e| format!("Failed to decode image source: {}", e))?
-        .to_rgba8();
+        .map_err(|e| format!("Failed to decode image source: {}", e))?;
+    if let Some(snapshot) = canvas_snapshot {
+        return super::canvas_clipboard::write(&image, &snapshot);
+    }
+    let image = image.to_rgba8();
     let width = image.width() as usize;
     let height = image.height() as usize;
     let pixels = image.into_raw();
@@ -3623,6 +3630,7 @@ pub async fn read_system_clipboard() -> Result<SystemClipboardContent, String> {
         image,
         text,
         file_paths,
+        canvas_snapshot: super::canvas_clipboard::read()?,
     })
 }
 

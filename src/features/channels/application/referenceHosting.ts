@@ -12,12 +12,14 @@ export function isImageHostConfigured(raw: ImageHostSettings = useSettingsStore.
 }
 
 /** Explicit UI action only: call after the user confirms disclosure to their configured host. */
-export async function uploadChannelReferenceToConfiguredHost(ref: JobRef, confirmation: { confirmed: true }, index = 0): Promise<JobRef> {
+export async function uploadChannelReferenceToConfiguredHost(ref: JobRef, confirmation: { confirmed: true }, index = 0, force = false): Promise<JobRef> {
   if (confirmation?.confirmed !== true) throw new Error('reference.uploadNotConfirmed');
   if (isPublicReferenceUrl(ref.path)) return ref;
   // The configured hosting contract is image-only; never disguise audio/video as images.
   if (ref.kind !== 'image') throw new Error('reference.publicUrlRequiredForMedia');
-  const path = await uploadImageToConfiguredHost(await getAssetPortableSource(ref.path), index, useSettingsStore.getState().imageHostSettings);
+  const source = await getAssetPortableSource(ref.path);
+  const settings = useSettingsStore.getState().imageHostSettings;
+  const path = force ? await uploadImageToConfiguredHost(source, index, settings, true) : await uploadImageToConfiguredHost(source, index, settings);
   if (!isPublicReferenceUrl(path)) throw new Error('reference.invalidHostedUrl');
   return { ...ref, path };
 }

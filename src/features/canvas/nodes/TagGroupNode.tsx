@@ -61,7 +61,7 @@ export const TagGroupNode = memo(({ id, data, selected }: TagGroupNodeProps) => 
       )}
       badges={!data.enabled ? <span className="node-frame__badge text-danger">{t('node.tag.groupDisabled')}</span> : null}
       status={missingMemberCount > 0 ? { kind: 'attention', label: t('node.tag.missingMemberCount', { count: missingMemberCount }) } : null}
-      resize={{ minWidth: 260, minHeight: 160, maxWidth: 1400, maxHeight: 1000 }}
+      resize={{ minWidth: 260, minHeight: 160, maxWidth: Infinity, maxHeight: Infinity }}
       bodyStyle={{ borderRadius, border: `1px ${data.shape === 'frame' ? 'dashed' : 'solid'} ${color}` }}
     >
       {members.length === 0 && missingMemberCount === 0 ? <p className="pointer-events-none m-auto text-xs text-text-muted">{t('node.tag.noMembers')}</p> : null}

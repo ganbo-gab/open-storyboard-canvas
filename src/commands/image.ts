@@ -110,6 +110,7 @@ export interface SystemClipboardContent {
   image?: SystemClipboardImage | null;
   text?: string | null;
   filePaths?: string[];
+  canvasSnapshot?: string | null;
 }
 
 export async function writeSystemClipboardText(text: string): Promise<boolean> {
@@ -308,6 +309,6 @@ export async function saveImageSourceToAppDebugDir(
   });
 }
 
-export async function copyImageSourceToClipboard(source: string): Promise<void> {
-  await invoke('copy_image_source_to_clipboard', { source });
+export async function copyImageSourceToClipboard(source: string, canvasSnapshot?: string): Promise<void> {
+  await invoke('copy_image_source_to_clipboard', { source, ...(canvasSnapshot ? { canvasSnapshot } : {}) });
 }

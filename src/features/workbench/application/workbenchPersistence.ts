@@ -72,7 +72,7 @@ const persistedSchema = z.object({
     }).optional(),
     results: z.array(z.object({ kind: z.enum(['image', 'video', 'audio', 'model', 'text']), source: z.string(), assetId: z.string().optional(), importedModelId: z.string().optional() })),
     failure: z.object({ kind: z.enum(['storage', 'configuration', 'authentication', 'quota', 'rate-limit', 'network', 'provider', 'unknown-submit', 'interrupted']), message: z.string(),
-      code: z.enum(['reference.needsPublicUrl', 'task.stalled']).optional(), slotKey: z.string().optional(), slotKind: z.enum(['image', 'video', 'audio']).optional() }).optional(),
+      code: z.enum(['reference.needsPublicUrl', 'task.stalled']).optional(), slotKey: z.string().optional(), slotKind: z.enum(['image', 'video', 'audio']).optional(), referenceCount: z.number().int().positive().optional() }).optional(),
     waitingCanceled: z.boolean(), createdAt: z.number(), updatedAt: z.number(),
     tracking: z.object({ startedAt: z.number().finite(), lastProgressAt: z.number().finite() }).optional(),
   })),

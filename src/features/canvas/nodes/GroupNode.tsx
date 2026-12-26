@@ -9,7 +9,7 @@ import { useCanvasStore } from '@/stores/canvasStore';
 
 type GroupNodeProps = NodeProps & { data: GroupNodeData };
 
-const RESIZE = { minWidth: 220, minHeight: 140, maxWidth: 4000, maxHeight: 4000 } as const;
+const RESIZE = { minWidth: 220, minHeight: 140, maxWidth: Infinity, maxHeight: Infinity } as const;
 
 /** Container for a set of nodes; sized by React Flow (style), so the frame fills its box. */
 export const GroupNode = memo(({ id, data, selected = false }: GroupNodeProps) => {

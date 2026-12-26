@@ -43,7 +43,7 @@ export const AiVideoNode = memo(({ id, data, selected = false, width, height }: 
   const [cameraOpen, setCameraOpen] = useState(false);
   const [payloadOpen, setPayloadOpen] = useState(false);
 
-  const modelConfig = useMemo(() => resolveVideoModelConfig(catalog, data.modelConfig), [catalog, data.modelConfig]);
+  const modelConfig = useMemo(() => resolveVideoModelConfig(catalog, data.modelConfig, data.channelModeId), [catalog, data.modelConfig, data.channelModeId]);
   const entry = catalog.find((candidate) => candidate.id === modelConfig?.entryId);
   const schema = entry?.inputSchema;
 

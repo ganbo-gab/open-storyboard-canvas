@@ -6,7 +6,8 @@ import { appDataDir, join } from '@tauri-apps/api/path';
 import { useSettingsStore } from '@/stores/settingsStore';
 import type { ChannelProfileV2, JsonValue, OperationKind, ParamSpec } from '../domain/profile';
 import { channelProfileSchema, RATIO_PARAM_KEYS, SIZE_PARAM_KEYS } from '../domain/profile';
-import { resolveJobOperation, resolveParamValue, validateChannelReferenceUrls } from '../domain/template';
+import { resolveJobOperation, resolveParamValue, validateChannelReferenceUrls, channelReferencesNeedingUrl } from '../domain/template';
+import { isImageHostConfigured, uploadChannelReferenceToConfiguredHost } from '../application/referenceHosting';
 import type { ChannelError, JobInput, JobRef, Output } from './types';
 import { TemplateAdapter } from './templateAdapter';
 import { createChannelHttpTransport, resolveChannelRef } from './transport';
@@ -18,12 +19,12 @@ import { formatChannelError, safeChannelError, redactChannelErrorText, classifyT
 import { credentialFailureOf } from '@/features/secrets/credentialFailure';
 import { importGeneratedModelOutput, ModelDownloadError } from '@/features/stage/application/imageTo3dMaterialization';
 import { previewChannelSmokeRequest } from './channelSmokeRequest';
-import { secretRefFromToken, retrySecretAccess, SecretStoreError } from '@/features/secrets/secretStore';
+import { credentialState, secretRefFromToken, retrySecretAccess, SecretStoreError } from '@/features/secrets/secretStore';
 import { planCredentialMigration } from '@/features/secrets/credentialMigration';
 import { StoredResultMissingError } from './storedResult';
 import { readBrowserJobRecords, readBrowserJobRecord } from './browserJobRecords';
 
-interface JobSnapshot { version: 2; adapter: 'template'; credentialSource?: 'transient'; profile: ChannelProfileV2; input: JobInput; submit: Record<string, unknown>; assets?: string[]; assetKinds?: GenerationJobResult['kind'][]; outputs?: SavedOutput[];
+interface JobSnapshot { version: 2; adapter: 'template'; credentialSource?: 'transient'; profile: ChannelProfileV2; input: JobInput; submit: Record<string, unknown>; assets?: string[]; assetKinds?: GenerationJobResult['kind'][]; outputs?: SavedOutput[]; outputIndexes?: number[];
   failure?: { category: string; message: string; raw?: string; status?: number } }
 const snapshotCredentialSchema = z.object({ credentialSource: z.literal('transient').optional() });
 type SavedOutput = { kind: 'text'; text: string } | { kind: 'image' | 'video' | 'audio' | 'model'; url: string; auth: boolean };
@@ -63,7 +64,7 @@ async function saveJob(id: string, patch: Partial<GenerationJobStatus>, create =
       providerId: next.provider_id!, modelId: next.model_id ?? undefined, status: next.status, phase: next.phase,
       pollDescriptor: next.poll_descriptor ?? undefined, networkRoute: next.network_route, resumable: next.resumable });
     else await updateGenerationJob({ jobId: id, status: next.status, phase: next.phase, externalTaskId: next.external_task_id ?? undefined,
-      pollDescriptor: next.poll_descriptor ?? undefined, result: next.result ?? undefined, error: next.error ?? '',
+      pollDescriptor: next.poll_descriptor ?? undefined, result: next.result ?? undefined, resultUrl: next.result_url ?? undefined, error: next.error ?? '',
       errorCategory: next.error_category ?? '', networkRoute: next.network_route, resumable: next.resumable, lastPollAt: next.last_poll_at ?? undefined });
   } else {
     const saved = readBrowserJobRecords(browserJobsKey); saved[id] = next;
@@ -77,6 +78,16 @@ function snapshotOf(record: GenerationJobStatus): JobSnapshot {
   if (snapshot?.version !== 2 || !snapshot.input || !snapshot.profile) throw new Error('任务缺少 v2 恢复快照，不会重新提交');
   snapshotCredentialSchema.parse(snapshot);
   channelProfileSchema.parse(snapshot.profile);
+  if (snapshot.outputIndexes !== undefined) {
+    const indexes = z.array(z.number().int().nonnegative()).max(4096).parse(snapshot.outputIndexes);
+    const kinds = z.array(z.enum(['image', 'video', 'audio', 'model', 'text'])).max(4096).parse(snapshot.assetKinds);
+    const assets = z.array(z.string()).max(4096).parse(snapshot.assets);
+    const outputs = z.array(z.object({ kind: z.enum(['image', 'video', 'audio', 'model', 'text']) })).max(4096).parse(snapshot.outputs);
+    if (!kinds.length || assets.length !== kinds.length || indexes.length !== outputs.length
+      || indexes.some((index, offset) => index >= kinds.length || (offset > 0 && indexes[offset - 1] >= index) || outputs[offset].kind !== kinds[index])) {
+      throw new Error('任务的原始结果索引不完整，拒绝将部分结果标为完成。');
+    }
+  }
   // Older browser snapshots accidentally retained chatPayload. Recovery never
   // needs those messages; keep them out of every subsequent durable update.
   return { ...snapshot, input: recoveryInput(snapshot.input) };
@@ -149,6 +160,7 @@ export function channelJobFromRequest(profile: ChannelProfileV2, modelId: string
   if (countParam && request.count !== undefined) params[countParam.key] = request.count;
   if (model.modes) for (const param of resolved.params) resolveParamValue(param, params[param.key]);
   return { jobId: '', channelId: profile.id, modelId, ...(model.modes || resolvedModeId ? { modeId: resolved.mode.id } : {}), operation, prompt: request.prompt, params, refs,
+    ...(request.reference_upload_confirmed_count !== undefined ? { referenceUploadConfirmedCount: request.reference_upload_confirmed_count } : {}),
     count: countParam ? Number(resolveParamValue(countParam, params[countParam.key]) ?? 1) : 1 };
 }
 export function profileForProjection(config: { extraParams?: Record<string, unknown> }): ChannelProfileV2 | undefined {
@@ -180,68 +192,122 @@ async function restoreBrowserAsset(key: string): Promise<string> {
   request.onerror = () => reject(request.error);
   try { return URL.createObjectURL(await promise); } finally { db.close(); }
 }
-async function materialize(id: string, profile: ChannelProfileV2, outputs: Output[], snapshot: JobSnapshot, credential = getChannelCredential(profile.id), signal?: AbortSignal): Promise<void> {
-  if (snapshot.input.operation === 'model.generate' && !outputs.some((output) => output.kind === 'model')) {
+async function materialize(id: string, profile: ChannelProfileV2, outputs: (Output | undefined)[], snapshot: JobSnapshot, credential = getChannelCredential(profile.id), signal?: AbortSignal): Promise<void> {
+  const record = jobs.get(id)!;
+  const indexed = snapshot.outputIndexes !== undefined;
+  if (!indexed && snapshot.assets?.length && snapshot.assets.length > outputs.length) {
+    throw new Error('旧版任务仅保存部分结果地址，无法保证全部结果完整恢复；不会重新提交。');
+  }
+  const kinds = indexed ? snapshot.assetKinds! : outputs.map(output => output!.kind);
+  if (kinds.length !== outputs.length || !kinds.length || outputs.some((output, index) => output && output.kind !== kinds[index])) {
+    throw new Error('上游返回的结果与原任务数量或类型不一致，不会将部分结果标为完成。');
+  }
+  if (snapshot.input.operation === 'model.generate' && !kinds.includes('model')) {
     throw new ModelDownloadError('invalid_model', '上游完成响应没有模型文件，未报告生成成功。');
   }
-  const assets: string[] = [];
-  const saved: SavedOutput[] = [];
-  const key = credential;
-  // Persist recoverable remote handles before download. Headers and provider auth
-  // query values are reconstructed from the current credential, not stored.
-  for (const output of outputs) {
-    if (output.kind === 'text') { saved.push(output); continue; }
+  const handles = new Map<number, SavedOutput>();
+  // Keep original result positions, including inline data whose bytes may not be
+  // safely persisted in the task descriptor. Only durable assets and remote handles are stored.
+  if (indexed) snapshot.outputIndexes!.forEach((index, offset) => { handles.set(index, snapshot.outputs![offset]); });
+  for (const [index, output] of outputs.entries()) {
+    if (!output) continue;
+    if (output.kind === 'text') { handles.set(index, output); continue; }
     if (output.source.type !== 'url') continue;
     const url = new URL(output.source.url);
     const auth = Boolean(output.source.headers && Object.keys(output.source.headers).length);
-    if (profile.auth.type === 'query' && url.origin === new URL(profile.baseUrl).origin && url.searchParams.get(profile.auth.name) === key) url.searchParams.delete(profile.auth.name);
-    if (key && url.href.includes(key)) throw new Error('结果地址含凭据，无法安全持久化');
-    saved.push({ kind: output.kind, url: url.href, auth: auth || (profile.auth.type === 'query' && output.source.url !== url.href) });
+    if (profile.auth.type === 'query' && url.origin === new URL(profile.baseUrl).origin && url.searchParams.get(profile.auth.name) === credential) url.searchParams.delete(profile.auth.name);
+    if (credential && url.href.includes(credential)) throw new Error('结果地址含凭据，无法安全持久化');
+    handles.set(index, { kind: output.kind, url: url.href, auth: auth || (profile.auth.type === 'query' && output.source.url !== url.href) });
   }
-  const record = jobs.get(id)!;
-  const durableSnapshot = { ...snapshot, outputs: saved, failure: undefined };
+  const outputIndexes = [...handles.keys()].sort((a, b) => a - b);
+  const saved = outputIndexes.map(index => handles.get(index)!);
+  // Old snapshots did not contain partial assets. On a new indexed snapshot,
+  // a non-empty entry is evidence that this exact position already materialized.
+  const durableAssets = indexed ? [...(snapshot.assets ?? kinds.map(() => ''))] : kinds.map(() => '');
+  if (durableAssets.length !== kinds.length) throw new Error('结果恢复索引不完整');
+  const durableSnapshot: JobSnapshot = { ...snapshot, outputs: saved, outputIndexes, assets: durableAssets.slice(), assetKinds: kinds, failure: undefined };
+  const resultUrl = saved.find(output => output.kind !== 'text');
   await saveJob(id, { status: 'materializing', phase: 'download', error: null, error_category: undefined, error_status: undefined, error_raw: undefined,
-    poll_descriptor: durableSnapshot as unknown as Record<string, unknown>, resumable: saved.length > 0 || Boolean(record.external_task_id) });
+    result_url: resultUrl && 'url' in resultUrl ? resultUrl.url : undefined,
+    poll_descriptor: durableSnapshot as unknown as Record<string, unknown>, resumable: saved.some(output => output.kind !== 'text') || Boolean(record.external_task_id) });
   const network = { route: record.network_route ?? 'system', configuredProviderOrigin: new URL(profile.baseUrl).origin,
     customProxyUrl: useSettingsStore.getState().generationNetworkSettings.customProxyUrl };
+  const assets = kinds.map(() => '');
+  const failures: string[] = [];
+  let firstFailure: unknown;
+  let modelFailure: ModelDownloadError | undefined;
   for (const [index, output] of outputs.entries()) {
     signal?.throwIfAborted();
-    if (output.kind === 'model') {
-      assets.push(await importGeneratedModelOutput(id, index, output.source, network, { signal,
-        onImport: () => saveJob(id, { phase: 'import' }) }));
+    const kind = kinds[index];
+    const previous = durableAssets[index];
+    if (previous) {
+      try {
+        assets[index] = !isTauri() && kind !== 'text' && kind !== 'model' ? await restoreBrowserAsset(previous) : previous;
+        continue;
+      } catch (error) {
+        if (!(error instanceof StoredResultMissingError)) throw error;
+        durableAssets[index] = '';
+      }
+    }
+    try {
+      if (!output) throw new Error('该项没有可用的原始结果地址或已保存素材');
+      if (output.kind === 'model') {
+        assets[index] = await importGeneratedModelOutput(id, index, output.source, network, { signal,
+          onImport: () => saveJob(id, { phase: 'import' }) });
+      } else if (output.kind === 'text') {
+        assets[index] = output.text;
+      } else {
+        const source = output.source.type === 'url' ? output.source.url : `data:${output.source.mime};base64,${output.source.data}`;
+        const headers = output.source.type === 'url' ? output.source.headers ?? {} : {};
+        if (isTauri()) {
+          if (output.kind === 'image') assets[index] = (await prepareNodeImageSourceWithHeaders(source, headers, 512, network)).imagePath;
+          else if (output.kind === 'video') assets[index] = await persistVideoSource(source, headers, network);
+          else {
+            if (Object.keys(headers).length) throw new Error('音频结果下载暂不支持自定义鉴权头，请使用公开下载链接');
+            const data = await loadAudioSourceDataUrl(source);
+            const mime = /^data:audio\/([^;,]+)/.exec(data)?.[1] ?? 'mpeg';
+            const extension = mime === 'mpeg' ? 'mp3' : mime.replace(/[^a-z0-9]/gi, '');
+            assets[index] = await saveAudioSourceToPath(data, await join(await appDataDir(), `${id}-${index}.${extension}`));
+          }
+        } else {
+          const response = await fetch(source, { headers, signal, credentials: 'omit', redirect: 'error' });
+          if (!response.ok) throw new Error(`下载生成结果失败：HTTP ${response.status}`);
+          assets[index] = await saveBrowserAsset(`${id}:${index}`, await response.blob());
+        }
+      }
+    } catch (error) {
+      signal?.throwIfAborted();
+      if (credentialFailureOf(error)) throw error;
+      if (!failures.length) firstFailure = error;
+      if (error instanceof ModelDownloadError) modelFailure ??= error;
+      failures.push(`第 ${index + 1} 项：${redactChannelErrorText(error instanceof Error ? error.message : String(error), credential)}`);
       continue;
     }
-    if (output.kind === 'text') { assets.push(output.text); continue; }
-    const source = output.source.type === 'url' ? output.source.url : `data:${output.source.mime};base64,${output.source.data}`;
-    const headers = output.source.type === 'url' ? output.source.headers ?? {} : {};
-    if (isTauri()) {
-      if (output.kind === 'image') assets.push((await prepareNodeImageSourceWithHeaders(source, headers, 512, network)).imagePath);
-      else if (output.kind === 'video') assets.push(await persistVideoSource(source, headers, network));
-      else {
-        // Audio's existing downloader has no provider-header contract. Fetch only
-        // unauthenticated outputs rather than dropping required authentication.
-        if (Object.keys(headers).length) throw new Error('音频结果下载暂不支持自定义鉴权头，请使用公开下载链接');
-        const data = await loadAudioSourceDataUrl(source);
-        const mime = /^data:audio\/([^;,]+)/.exec(data)?.[1] ?? 'mpeg';
-        const extension = mime === 'mpeg' ? 'mp3' : mime.replace(/[^a-z0-9]/gi, '');
-        assets.push(await saveAudioSourceToPath(data, await join(await appDataDir(), `${id}-${index}.${extension}`)));
-      }
-    } else {
-      const response = await fetch(source, { headers, signal, credentials: 'omit', redirect: 'error' });
-      if (!response.ok) throw new Error(`下载生成结果失败：HTTP ${response.status}`);
-      assets.push(await saveBrowserAsset(`${id}:${index}`, await response.blob()));
-    }
+    durableAssets[index] = isTauri() || kind === 'text' || kind === 'model' ? assets[index] : `${id}:${index}`;
+    // Write each completed output while the bytes and original position are known.
+    // A failed descriptor write must not convert the attempt to success.
+    durableSnapshot.assets = durableAssets.slice();
+    await saveJob(id, { poll_descriptor: durableSnapshot as unknown as Record<string, unknown> });
   }
-  const assetKinds = outputs.map((output) => output.kind);
   signal?.throwIfAborted();
-  await saveJob(id, { status: 'succeeded', phase: 'done', result: assets[record.media_type === 'model' ? assetKinds.indexOf('model') : 0],
+  if (failures.length) {
+    durableSnapshot.assets = durableAssets.slice();
+    await saveJob(id, { poll_descriptor: durableSnapshot as unknown as Record<string, unknown> });
+    // Preserve the existing typed single-result/model error contract (e.g.
+    // invalid GLB or a failed download), while giving actual batch progress.
+    if (outputs.length === 1) throw firstFailure;
+    const detail = `已取回 ${assets.filter(Boolean).length}/${kinds.length} 项；${failures.join('；')}`;
+    if (modelFailure) throw new ModelDownloadError(modelFailure.code, detail);
+    throw new Error(detail);
+  }
+  await saveJob(id, { status: 'succeeded', phase: 'done', result: assets[record.media_type === 'model' ? kinds.indexOf('model') : 0],
     local_result_missing: false,
-    results: assets.map((source, index) => ({ kind: assetKinds[index], source, ...(assetKinds[index] === 'model' ? { importedModelId: source } : {}) })), error: null, error_category: undefined, error_status: undefined, error_raw: undefined, resumable: false,
-    poll_descriptor: { ...durableSnapshot, failure: undefined, assetKinds, assets: isTauri() ? assets : assets.map((asset, index) => assetKinds[index] === 'text' || assetKinds[index] === 'model' ? asset : `${id}:${index}`) } as unknown as Record<string, unknown> });
+    results: assets.map((source, index) => ({ kind: kinds[index], source, ...(kinds[index] === 'model' ? { importedModelId: source } : {}) })), error: null, error_category: undefined, error_status: undefined, error_raw: undefined, resumable: false,
+    poll_descriptor: { ...durableSnapshot, failure: undefined, assets: durableAssets } as unknown as Record<string, unknown> });
 }
-function restoreOutputs(snapshot: JobSnapshot, key: string): Output[] {
+function restoreOutputs(snapshot: JobSnapshot, key: string): (Output | undefined)[] {
   const profile = snapshot.profile;
-  return (snapshot.outputs ?? []).map((output): Output => {
+  const restored = (snapshot.outputs ?? []).map((output): Output => {
     if (output.kind === 'text') return output;
     const url = new URL(output.url); const headers: Record<string, string> = {};
     if (output.auth) {
@@ -253,6 +319,10 @@ function restoreOutputs(snapshot: JobSnapshot, key: string): Output[] {
     }
     return { kind: output.kind, source: { type: 'url', url: url.href, headers } };
   });
+  if (!snapshot.outputIndexes) return restored;
+  const result: (Output | undefined)[] = Array.from({ length: snapshot.assetKinds?.length ?? 0 });
+  snapshot.outputIndexes.forEach((index, offset) => { result[index] = restored[offset]; });
+  return result;
 }
 async function pollJob(id: string, snapshot: JobSnapshot, adapter: TemplateAdapter, credential: string, signal?: AbortSignal): Promise<void> {
   const op = resolveJobOperation(snapshot.profile, snapshot.input);
@@ -288,7 +358,7 @@ async function pollJob(id: string, snapshot: JobSnapshot, adapter: TemplateAdapt
 function adapterFor(snapshot: JobSnapshot, credential: string, id: string): TemplateAdapter {
   return new TemplateAdapter({ profile: snapshot.profile, apiKey: credential, http: createChannelHttpTransport({
     ...useSettingsStore.getState().generationNetworkSettings, route: jobs.get(id)?.network_route ?? useSettingsStore.getState().generationNetworkSettings.route,
-  }), resolveRef: resolveChannelRef, getSubmitResponse: () => snapshot.submit,
+  }), resolveRef: (ref, encoding) => resolveChannelRef(ref, encoding, snapshot.profile.baseUrl), getSubmitResponse: () => snapshot.submit,
   onSubmitted: async (_, taskId, submit) => {
     snapshot.submit = submit;
     await saveJob(id, { status: 'running', phase: 'poll', external_task_id: taskId, resumable: true,
@@ -317,7 +387,10 @@ export async function submitChannelJob(profile: ChannelProfileV2, input: JobInpu
   signal?.throwIfAborted();
   channelProfileSchema.parse(profile);
   previewChannelSmokeRequest(profile, input); // Validation before durable creation or paid request.
-  validateChannelReferenceUrls(profile, input);
+  const needsHosting = channelReferencesNeedingUrl(profile, input);
+  const manualUpload = input.referenceUploadConfirmedCount !== undefined && input.referenceUploadConfirmedCount === needsHosting.length && needsHosting.length > 0;
+  const autoHost = needsHosting.length > 0 && (manualUpload || useSettingsStore.getState().imageHostSettings.autoUpload === true) && isImageHostConfigured();
+  if (!autoHost || needsHosting.some(ref => ref.kind !== 'image')) validateChannelReferenceUrls(profile, input);
   if (profile.auth.type !== 'none' && !credential.trim()) throw new Error('渠道未配置 API Key');
   const id = `custom-local-channel-job-${crypto.randomUUID()}`;
   const model = profile.models.find((entry) => entry.id === input.modelId);
@@ -334,6 +407,29 @@ export async function submitChannelJob(profile: ChannelProfileV2, input: JobInpu
   jobCredentials.set(id, credential);
   const work = (async () => {
     signal?.throwIfAborted();
+    if (autoHost) {
+      const credentialRef = secretRefFromToken(credential);
+      if (credentialRef && credentialState(credentialRef) === 'locked') throw new SecretStoreError('locked', 'vault-locked');
+      for (const [index, ref] of needsHosting.entries()) {
+        signal?.throwIfAborted();
+        // Check again between uploads: disabling the preference stops further disclosure.
+        if ((!manualUpload && useSettingsStore.getState().imageHostSettings.autoUpload !== true) || !isImageHostConfigured()) throw new Error('自动上传已关闭，请检查图床设置后再生成。');
+        await saveJob(id, { phase: `reference-upload-${index + 1}-${needsHosting.length}` });
+        try {
+          const hosted = await uploadChannelReferenceToConfiguredHost(ref, { confirmed: true }, index);
+          job.refs = job.refs.map(candidate => candidate === ref ? hosted : candidate);
+        } catch (error) {
+          await saveJob(id, { phase: 'prepare' });
+          if (credentialFailureOf(error)) throw error;
+          const originalNumber = input.refs.filter(candidate => candidate.kind === 'image').indexOf(ref) + 1;
+          const locator = ref.slot ? `（${ref.slot}，原参考图第 ${originalNumber} 张）` : `（原参考图第 ${originalNumber} 张）`;
+          throw new Error(`第 ${index + 1}/${needsHosting.length} 张参考图上传失败${locator}：${error instanceof Error ? error.message : String(error)}；尚未提交生成。`);
+        }
+      }
+      signal?.throwIfAborted();
+      validateChannelReferenceUrls(profile, job);
+      await saveJob(id, { phase: 'reference-ready' });
+    }
     await saveJob(id, { status: 'submitting', phase: 'submit' });
     const adapter = adapterFor(snapshot, credential, id);
     const result = await adapter.submit(job, signal);
@@ -374,6 +470,8 @@ async function hydrateChannelJob(id: string, repairMissingAssets = false): Promi
       jobs.set(id, record); return record;
     }
     const snapshot = snapshotOf(record);
+    const savedOutput = snapshot.outputs?.find(output => output.kind !== 'text');
+    if (!record.result_url && savedOutput && 'url' in savedOutput) record = { ...record, result_url: savedOutput.url };
     if (snapshot.failure) record = { ...record, error_status: snapshot.failure.status, error_raw: snapshot.failure.raw };
     if (record.status === 'succeeded' && record.local_result_missing) {
       const error = new StoredResultMissingError();
@@ -386,12 +484,17 @@ async function hydrateChannelJob(id: string, repairMissingAssets = false): Promi
       const results: GenerationJobResult[] = [];
       try { for (const [index, asset] of snapshot.assets.entries()) {
         const kind = snapshot.assetKinds?.[index] ?? defaultKind;
-        const source = !isTauri() && kind !== 'text' && kind !== 'model' ? await restoreBrowserAsset(asset) : asset;
+        let source: string;
+        try { source = !isTauri() && kind !== 'text' && kind !== 'model' ? await restoreBrowserAsset(asset) : asset; }
+        catch (error) {
+          if (snapshot.outputIndexes && error instanceof StoredResultMissingError && repairMissingAssets) snapshot.assets[index] = '';
+          throw error;
+        }
         results.push({ kind, source, ...(kind === 'model' ? { importedModelId: asset } : {}) });
       } } catch (error) {
         if (!isTauri()) results.forEach((result) => { if (result.source.startsWith('blob:')) URL.revokeObjectURL(result.source); });
         if (!repairMissingAssets || !(error instanceof StoredResultMissingError) || (!record.external_task_id && !snapshot.outputs?.length)) throw error;
-        record = { ...record, status: 'recoverable_wait', result: null, results: undefined, resumable: true, error: error.message };
+        record = { ...record, status: 'recoverable_wait', result: null, results: undefined, resumable: true, error: error.message, poll_descriptor: snapshot as unknown as Record<string, unknown> };
         jobs.set(id, record); return record;
       }
       record = { ...record, result: (record.media_type === 'model' ? results.find((result) => result.kind === 'model') : results[0])?.source, results };
@@ -427,7 +530,17 @@ export async function authorizeChannelJob(id: string): Promise<void> {
 /** Query/materialize only; never submits. A reloaded transient job requires an explicit replacement credential. */
 export async function recoverChannelJob(id: string, signal?: AbortSignal, credential?: string): Promise<GenerationJobStatus> {
   if (active.has(id)) return getChannelJob(id);
-  if (isTauri() && jobs.get(id)?.status === 'succeeded' && (await getGenerationJobRecord(id))?.local_result_missing) jobs.delete(id);
+  const cached = jobs.get(id);
+  const partial = cached && cached.status !== 'succeeded' ? snapshotOf(cached) : undefined;
+  const hasPartialMedia = Boolean(partial?.outputIndexes && partial.assets?.some((source, index) => source &&
+    ['image', 'video', 'audio'].includes(partial.assetKinds?.[index] ?? '')));
+  if (isTauri() && cached && (cached.status === 'succeeded' || hasPartialMedia)) {
+    const current = await getGenerationJobRecord(id);
+    if (current?.local_result_missing) {
+      if (cached.status === 'succeeded') jobs.delete(id);
+      else if (current.poll_descriptor) jobs.set(id, { ...cached, local_result_missing: true, poll_descriptor: current.poll_descriptor });
+    }
+  }
   const loaded = await hydrateChannelJob(id, true);
   if (!loaded) throw new Error('任务记录不存在');
   if (active.has(id)) return getChannelJob(id);
@@ -446,8 +559,23 @@ export async function recoverChannelJob(id: string, signal?: AbortSignal, creden
   const work = (async () => {
     await prepared;
     if (record.status === 'unknown' && record.external_task_id) await saveJob(id, { status: 'recoverable_wait', resumable: true });
-    if (recoverySnapshot.outputs?.length) await materialize(id, recoverySnapshot.profile, restoreOutputs(recoverySnapshot, key), recoverySnapshot, key, signal);
-    else await pollJob(id, recoverySnapshot, adapterFor(recoverySnapshot, key, id), key, signal);
+    const restored = restoreOutputs(recoverySnapshot, key);
+    const needsOriginalQuery = Boolean(record.external_task_id && recoverySnapshot.outputIndexes && restored.some((output, index) => !output && !recoverySnapshot.assets?.[index]));
+    if (recoverySnapshot.outputs?.length && !needsOriginalQuery) {
+      try { await materialize(id, recoverySnapshot.profile, restored, recoverySnapshot, key, signal); }
+      catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        const staleUrl = /\b(?:HTTP(?:\/\d(?:\.\d)?)?|status(?: code)?)[\s:：]*(?:403|404|410)\b|状态码[\s:：]*(?:403|404|410)\b|\b(?:403 Forbidden|404 Not Found|410 Gone)\b/i.test(message);
+        // A previously accepted async task can return fresh result URLs. On
+        // explicit recovery only, if a saved URL is gone, query the original ID
+        // once through its declared polling path; never replay the generation.
+        // The separate 3D model importer retains its existing download-only contract.
+        if (!staleUrl || !record.external_task_id || record.media_type === 'model' || credentialFailureOf(error) || resolveJobOperation(recoverySnapshot.profile, recoverySnapshot.input).response.mode !== 'async') throw error;
+        signal?.throwIfAborted();
+        const current = snapshotOf(jobs.get(id)!);
+        await pollJob(id, current, adapterFor(current, key, id), key, signal);
+      }
+    } else await pollJob(id, recoverySnapshot, adapterFor(recoverySnapshot, key, id), key, signal);
   })().catch((error: unknown) => exposeFailure(id, error, key));
   active.set(id, work); void work.finally(() => {
     active.delete(id);

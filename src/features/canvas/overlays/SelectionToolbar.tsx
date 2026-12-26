@@ -129,8 +129,8 @@ export function SelectionToolbar({ scheduleCanvasPersist }: { scheduleCanvasPers
         nodeId,
         position: { x: frame.bounds.x - TAG_GROUP_PADDING, y: frame.bounds.y - TAG_GROUP_PADDING },
         dimensions: {
-          width: Math.max(420, Math.min(1400, frame.bounds.width + TAG_GROUP_PADDING * 2)),
-          height: Math.max(260, Math.min(1000, frame.bounds.height + TAG_GROUP_PADDING * 2)),
+          width: Math.max(420, frame.bounds.width + TAG_GROUP_PADDING * 2),
+          height: Math.max(260, frame.bounds.height + TAG_GROUP_PADDING * 2),
         },
         configuration: { displayName: t('node.menu.tagGroup'), memberNodeIds: tagMembers.map((node) => node.id) },
       },

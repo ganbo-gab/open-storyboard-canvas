@@ -331,6 +331,8 @@
     "fullModeEnable": "启用完全执行"
   },
   "generationJob": {
+    "referencePreparing": "正在准备参考图 {{index}}/{{total}}",
+    "referenceReady": "参考图已就绪，准备提交",
     "status": {
       "queued": "已进入队列",
       "submitting": "正在提交请求",
@@ -358,7 +360,7 @@
     "unknownSafeHint": "已找到上游恢复句柄，可手动安全恢复",
     "recoverableTitle": "可安全恢复",
     "recoverableDescription": "已保留上游任务信息，不需要重新提交生成请求。",
-    "recoverableHint": "选中节点后点击“安全恢复”",
+    "recoverableHint": "重新获取原任务结果，不会再次生成",
     "taskPanelTitle": "生成任务",
     "desktopPersistenceNotice": "本机持久化 · 关闭应用后仍可查询",
     "webPersistenceNotice": "Web 模式 · 关闭页面后无法恢复",
@@ -2274,6 +2276,7 @@
       "groupName": "标签组名称",
       "view": "查看",
       "viewMembers": "查看标签组成员",
+      "membersHint": "在这里勾选标签组成员。调整边框只改变显示范围，不会自动增减成员；同一节点可以属于多个标签组。",
       "locateMember": "定位成员",
       "memberTypes": {
         "image": "图片",
@@ -3070,7 +3073,7 @@
     "keybindingsDesc": "配置鼠标操作、画布平移和 WASD 移动习惯",
     "imageHosting": {
       "title": "自定义图床",
-      "desc": "接入你自己的图片上传接口。默认关闭；上传参考图前会单独确认。",
+      "desc": "接入你自己的图片上传接口，供需要图片链接的模型使用。",
       "uploadUrl": "上传地址（POST）",
       "uploadUrlPlaceholder": "填写服务提供的完整上传 URL",
       "uploadHelp": "使用 multipart/form-data 上传图片，不会自动拼接路径或登录账号。",
@@ -3084,7 +3087,13 @@
       "removeHeader": "删除请求头",
       "headersHelp": "按服务文档填写，例如 Authorization → Bearer 你的令牌。请求头的值保存在凭据保险库；无需填写 Content-Type。",
       "enable": "启用我配置的上传接口",
-      "enableDesc": "保存配置不会上传图片。只有在参考图操作中明确确认后，才会把图片发送到此地址。",
+      "enableDesc": "保存配置不会上传图片。可手动上传参考图，也可开启下方的按需自动上传。",
+      "autoUpload": "生成时按需上传参考图片",
+      "autoUploadDesc": "模型需要公开图片链接时，自动把用到的本地参考图上传到上方接口。近期上传过的相同图片会复用，切换模型无需重复上传。",
+      "clearCache": "下次重新上传参考图",
+      "clearCacheDesc": "图床链接已失效时，可清除已上传链接的复用记录。本地素材不受影响。",
+      "cacheCleared": "已清除复用记录，下次生成会按需重新上传。",
+      "cacheClearFailed": "清除失败，请重新打开设置后再试。",
       "previousEndpoint": "以前的接口：",
       "migration": {
         "retired-provider": "原内置图床已停用。旧素材仍保留；如需上传，请填写自己的接口后启用。",
@@ -3596,6 +3605,13 @@
   "reference": {
     "needsPublicUrl": "槽位 {{slotKey}} 需要上游可访问的 HTTP(S) URL；本地素材不会自动上传。",
     "uploadConfirmTitle": "确认上传参考图片",
+    "refreshImage": "仅重新上传这张图",
+    "refreshDescription": "将这张原图重新上传到已配置图床，跳过旧链接复用，不会重新生成。请确认素材可以分享。",
+    "refreshRunning": "正在重新上传…",
+    "refreshSuccess": "该图链接已刷新，下次需要图床链接时会复用。",
+    "refreshTemporary": "上传成功，但图床返回临时链接，下次生成时仍需按需上传。",
+    "refreshFailure": "重新上传失败，其他图片的复用记录未改变。",
+    "uploadRequestConfirmDescription": "将本次请求实际需要的 {{count}} 张本地参考图上传到已配置图床，再提交生成。请确认这些素材可以分享。",
     "uploadConfirmDescription": "将槽位 {{slotKey}} 的 {{count}} 张图片上传到你配置的图床，用公网地址替换本地素材后重新提交。请确认素材不含敏感信息。",
     "uploadNotConfirmed": "上传参考图片需要明确确认。",
     "publicUrlRequiredForMedia": "当前图床仅支持图片；请为视频或音频提供可访问的 HTTP(S) URL。",

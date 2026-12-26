@@ -57,14 +57,21 @@ export function extractOutputs(payload: unknown, specs: OutputSpec[], operation:
     if (typeof value !== 'string' || !value.trim()) continue;
     const media = spec.kind ?? kind;
     let output: Output;
-    if (spec.as === 'url') {
-      if (!/^https?:\/\//i.test(value)) continue;
-      output = { kind: media, source: { type: 'url', url: value } };
-    } else if (spec.as === 'data-url') {
-      const match = /^data:([^;,]+);base64,([\s\S]+)$/.exec(value);
+    const source = value.trim();
+    // Some relays put a URL (or a complete data URL) in the protocol's base64
+    // field. Preserve its actual representation before persisting recovery handles.
+    if (/^https?:\/\//i.test(source)) {
+      let url: URL;
+      try { url = new URL(source); } catch { continue; }
+      if (!url.hostname || url.username || url.password) continue;
+      output = { kind: media, source: { type: 'url', url: url.href } };
+    } else if (spec.as === 'url') {
+      continue;
+    } else if (spec.as === 'data-url' || /^data:/i.test(source)) {
+      const match = /^data:([^;,]+);base64,([\s\S]+)$/i.exec(source);
       if (!match) continue;
       output = { kind: media, source: { type: 'base64', data: match[2], mime: match[1] } };
-    } else output = { kind: media, source: { type: 'base64', data: value, mime: media === 'model' ? 'model/gltf-binary' : media === 'video' ? 'video/mp4' : media === 'audio' ? 'audio/mpeg' : 'image/png' } };
+    } else output = { kind: media, source: { type: 'base64', data: source, mime: media === 'model' ? 'model/gltf-binary' : media === 'video' ? 'video/mp4' : media === 'audio' ? 'audio/mpeg' : 'image/png' } };
     const key = JSON.stringify(output);
     if (!seen.has(key)) { seen.add(key); outputs.push(output); }
     }

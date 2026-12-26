@@ -5,6 +5,7 @@ const legacyDraftSchema = z.object({ provider: z.string(), endpoint: z.string() 
 export const imageHostSettingsSchema = z.object({
   version: z.literal(2),
   enabled: z.boolean(),
+  autoUpload: z.boolean().optional(),
   uploadUrl: z.string(),
   fileField: z.string(),
   responseUrlPath: z.string(),
@@ -67,7 +68,7 @@ export function imageHostConfigurationError(settings: ImageHostSettings): string
 
 /** Imports never enable an external upload target, including a previously enabled custom target. */
 export function importedImageHostSettings(input: unknown): ImageHostSettings {
-  return { ...normalizeImageHostSettings(input), enabled: false, migrationNotice: 'imported' };
+  return { ...normalizeImageHostSettings(input), enabled: false, autoUpload: false, migrationNotice: 'imported' };
 }
 
 const settingsEnvelopeSchema = z.object({ state: z.record(z.string(), z.unknown()) }).passthrough();

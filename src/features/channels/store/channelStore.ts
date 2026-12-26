@@ -80,10 +80,16 @@ export async function setChannelCredential(id: string, key: string): Promise<voi
   if (!key) { await removeChannelCredential(id); return; }
   const existing = secretRefFromToken(key);
   const ref: SecretRef = existing ?? { namespace: 'channel', id };
-  const saving = existing ? secretStore.has(existing) : secretStore.set(ref, key);
+  if (existing) {
+    // A hydrated, verified reference can be linked synchronously: startup
+    // migrations publish their channel records in the same turn. A replacement
+    // plaintext value still waits for the actual vault write below.
+    if (credentialState(existing) !== 'present' && !await secretStore.has(existing)) throw new Error('保存的 API Key 已不存在，请重新填写。');
+  } else await secretStore.set(ref, key);
+  // Publish a replacement binding only after the vault write/read-back succeeds.
+  // A failed save must not disconnect a migrated channel from its previous key.
   useChannelCredentialStore.setState((state) => ({ credentials: { ...state.credentials, [id]: secretToken(ref) } }));
   useChannelStore.setState((state) => ({ channels: state.channels.map((entry) => entry.profile.id === id ? { ...entry, credentialRef: ref } : entry) }));
-  await saving;
 }
 export async function removeChannelCredential(id: string): Promise<void> {
   const ref = getChannelCredentialRef(id);

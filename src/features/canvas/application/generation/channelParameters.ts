@@ -36,6 +36,7 @@ interface GenerationParameterInput {
   size: string;
   aspectRatio?: string;
   seconds?: number;
+  durationValue?: string | number;
   channelModeId?: string;
   extraParams?: Record<string, unknown>;
 }
@@ -44,7 +45,7 @@ const DURATION_KEYS: readonly string[] = ['seconds', 'duration'];
 function chipValue(key: string, input: GenerationParameterInput): string | number | undefined {
   return SIZE_PARAM_KEYS.includes(key) ? input.size || undefined
     : RATIO_PARAM_KEYS.includes(key) ? input.aspectRatio || undefined
-      : DURATION_KEYS.includes(key) ? input.seconds : undefined;
+      : DURATION_KEYS.includes(key) ? input.durationValue ?? input.seconds : undefined;
 }
 function scalarValue(param: ParamSpec, hint: string | number): JsonValue {
   const option = param.options?.find(({ value }) => (typeof value === 'string' || typeof value === 'number') && String(value) === String(hint));
@@ -56,8 +57,15 @@ function scalarValue(param: ParamSpec, hint: string | number): JsonValue {
 /** Legacy chips are projections of declared values, never extra transport fields for explicit modes. */
 export function mapChannelGenerationParameters<T extends GenerationParameterInput>(input: T): T {
   const native = resolveNativeChannelModel(input.model);
-  if (!native?.model.modes) return input;
+  if (!native) return input;
   const mode = resolveModelMode(native.model, input.channelModeId);
+  if (!native.model.modes) {
+    const duration = mode.params.find(param => DURATION_KEYS.includes(param.key));
+    const hint = input.durationValue ?? input.seconds;
+    return duration && hint !== undefined
+      ? { ...input, extraParams: { ...input.extraParams, [duration.key]: scalarValue(duration, hint) } }
+      : input;
+  }
   const params: Record<string, unknown> = { ...modeParamDefaults(mode) };
   for (const param of mode.params) {
     const explicit = input.extraParams?.[param.key];
@@ -83,5 +91,5 @@ export function mapChannelGenerationParameters<T extends GenerationParameterInpu
     if (!selected) throw new Error(`参数 ${param.label} 未声明所选时长、尺寸或比例组合`);
     params[param.key] = selected;
   }
-  return { ...input, size: '', aspectRatio: '', seconds: undefined, extraParams: params };
+  return { ...input, size: '', aspectRatio: '', seconds: undefined, durationValue: undefined, extraParams: params };
 }

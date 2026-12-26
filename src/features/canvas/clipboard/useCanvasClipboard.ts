@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useRef } from 'react';
 
 import { useCanvasStore } from '@/stores/canvasStore';
-import { CANVAS_NODE_TYPES } from '@/features/canvas/domain/canvasNodes';
+import { CANVAS_NODE_TYPES, isUploadNode, isImageEditNode, isExportImageNode } from '@/features/canvas/domain/canvasNodes';
 import type { FlowPoint } from '@/features/canvas/state/canvasUiStore';
 import { useCanvasUiStore } from '@/features/canvas/state/canvasUiStore';
 import type { MaterialImportApi } from '@/features/canvas/io/useMaterialImport';
@@ -13,7 +13,7 @@ import { decodeCanvasClipboard, encodeCanvasClipboard } from './canvasClipboardF
 import {
   cloneNodeData, collectNodeIdsWithDescendants, createUiNodeId, getNodeSize, getSnapshotBounds,
   hasRectCollision, readClipboardContent, resolveAbsoluteNodePosition,
-  sortNodesForDuplication, writeTextToClipboard, clipboardMaterialSources,
+  sortNodesForDuplication, writeTextToClipboard, writeCanvasImageToClipboard, clipboardMaterialSources,
   type CanvasClipboardSnapshot, type ClipboardContentReadResult,
 } from './clipboardIO';
 
@@ -39,8 +39,8 @@ export interface CanvasClipboardApi {
 
 // Serialize app-origin writes so a slow earlier copy cannot overwrite a later one.
 let pendingClipboardWrite: Promise<void> = Promise.resolve();
-function enqueueClipboardWrite(text: string): Promise<void> {
-  const pending = pendingClipboardWrite.catch(() => {}).then(() => writeTextToClipboard(text));
+function enqueueClipboardWrite(write: () => Promise<void>): Promise<void> {
+  const pending = pendingClipboardWrite.catch(() => {}).then(write);
   pendingClipboardWrite = pending;
   return pending;
 }
@@ -92,7 +92,11 @@ export function useCanvasClipboard(options: {
     const snapshot = createClipboardSnapshot(sourceNodeIds);
     if (!snapshot?.nodes.length) return;
     pasteIterationRef.current = 0;
-    void enqueueClipboardWrite(encodeCanvasClipboard(snapshot)).catch(error => {
+    const node = snapshot.nodes.length === 1 ? snapshot.nodes[0] : undefined;
+    const source = node && (isUploadNode(node) || isImageEditNode(node) || isExportImageNode(node))
+      ? node.data.imageUrl || node.data.previewImageUrl : undefined;
+    const serialized = encodeCanvasClipboard(snapshot);
+    void enqueueClipboardWrite(() => source ? writeCanvasImageToClipboard(source, serialized) : writeTextToClipboard(serialized)).catch(error => {
       void showErrorDialog(error instanceof Error ? error.message : String(error), '复制失败');
     });
   }, [createClipboardSnapshot]);
@@ -171,7 +175,7 @@ export function useCanvasClipboard(options: {
 
   const copyText = useCallback(async (text: string) => {
     if (!text.trim()) return;
-    try { await enqueueClipboardWrite(text); }
+    try { await enqueueClipboardWrite(() => writeTextToClipboard(text)); }
     catch (error) { void showErrorDialog(error instanceof Error ? error.message : String(error), '复制失败'); }
   }, []);
 
@@ -184,7 +188,7 @@ export function useCanvasClipboard(options: {
       const content = supplied ?? await readClipboardContent();
       if (useProjectStore.getState().currentProjectId !== projectId) return false;
       if (content.readFailed) throw new Error('无法读取系统剪贴板，请重新复制后再粘贴。');
-      const snapshot = decodeCanvasClipboard(content.text);
+      const snapshot = decodeCanvasClipboard(content.canvasSnapshot ?? content.text);
       if (snapshot) {
         const bounds = getSnapshotBounds(snapshot);
         return Boolean(bounds && duplicateSnapshot(snapshot, { explicitOffset: { x: position.x - bounds.minX, y: position.y - bounds.minY }, disableOffsetIteration: true }));

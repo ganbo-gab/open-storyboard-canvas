@@ -19,7 +19,7 @@ describe('custom image-host settings workflow', () => {
     render(<Editor changed={changed} />);
     const input = screen.getByLabelText('settings.imageHosting.uploadUrl');
     expect(input.getAttribute('value')).toBe('');
-    expect(screen.getByRole('checkbox').getAttribute('aria-checked')).toBe('false');
+    expect(screen.getByRole('checkbox', { name: 'settings.imageHosting.enable' }).getAttribute('aria-checked')).toBe('false');
     expect(screen.queryByRole('combobox')).toBeNull();
     fireEvent.change(input, { target: { value: 'https://uploads.example/my-endpoint' } });
     fireEvent.change(screen.getByLabelText('settings.imageHosting.fileField'), { target: { value: 'image' } });
@@ -34,7 +34,7 @@ describe('custom image-host settings workflow', () => {
     expect(credential.getAttribute('type')).toBe('password');
     fireEvent.change(credential, { target: { value: 'Bearer user-token' } });
     expect(changed.mock.lastCall?.[0]).toMatchObject({ enabled: false, extraHeaders: { Authorization: 'Bearer user-token' } });
-    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'settings.imageHosting.enable' }));
     expect(changed.mock.lastCall?.[0].enabled).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'settings.imageHosting.removeHeader 1' }));
     expect(changed.mock.lastCall?.[0].extraHeaders).toEqual({});
@@ -43,7 +43,7 @@ describe('custom image-host settings workflow', () => {
     render(<Editor changed={vi.fn()} initial={normalizeImageHostSettings({ enabled: true, provider: 'seedvault', seedvault: { apiBaseUrl: 'https://my-host.example/api' } })} />);
     expect(screen.getByRole('status').textContent).toContain('settings.imageHosting.migration.custom-endpoint');
     expect(screen.getByRole('status').textContent).toContain('https://my-host.example/api');
-    expect(screen.getByRole('checkbox').getAttribute('aria-checked')).toBe('false');
+    expect(screen.getByRole('checkbox', { name: 'settings.imageHosting.enable' }).getAttribute('aria-checked')).toBe('false');
     expect(screen.queryByLabelText(/email|password/i)).toBeNull();
   });
 });

@@ -1,5 +1,6 @@
 import { Clock3, Download, Loader2, PauseCircle, Send } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { referencePreparationLabel } from '@/features/channels/domain/referenceUploadProgress';
 
 import type { CanvasGenerationJobState } from '@/features/canvas/domain/canvasNodes';
 
@@ -41,8 +42,9 @@ export function GenerationJobStatus({
   const { t } = useTranslation();
   if (!isVisibleState(state)) return null;
 
+  const preparationLabel = referencePreparationLabel(phase, t);
   const details = [
-    phase ? t(`generationJob.phase.${phase}`, { defaultValue: phase }) : null,
+    phase && !preparationLabel ? t(`generationJob.phase.${phase}`, { defaultValue: phase }) : null,
     networkRoute ? t(`generationJob.route.${networkRoute}`) : null,
   ].filter((value): value is string => Boolean(value));
   const isPaused = state === 'recoverable_wait';
@@ -59,7 +61,7 @@ export function GenerationJobStatus({
     >
       <StatusIcon state={state} />
       <span className="min-w-0 flex-1 truncate font-medium">
-        {t(`generationJob.status.${state}`)}
+        {preparationLabel ?? t(`generationJob.status.${state}`)}
       </span>
       {details.length > 0 ? (
         <span className="max-w-[48%] truncate text-[11px] text-current opacity-70">
